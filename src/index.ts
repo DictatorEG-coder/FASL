@@ -194,7 +194,8 @@ async function publishDailyQuote(env:Env){
   }
   await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE delivered_at < datetime('now','-90 days')").run();
 }
-\nasync function showTestsMenu(env:Env,chatId:string){
+
+async function showTestsMenu(env:Env,chatId:string){
   const keyboard=TESTS.map(test=>[{text:test.title,callback_data:"test:start:"+test.id}]);
   keyboard.push([{text:"↩️ العودة إلى مكتبة القصص",callback_data:"cat:menu"}]);
   await send(env,chatId,"<b>🧠 اختبارات فَصْل</b>\n\nاختبارات تفاعلية لاستكشاف أسلوب التفكير والميول المهنية. النتائج استرشادية وليست تشخيصًا نفسيًا أو قرار توظيف.",{inline_keyboard:keyboard});
@@ -365,7 +366,8 @@ async function onMessage(env:Env,m:TgMessage){
     const [u,c,a,r]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM users").first<{n:number}>(),env.DB.prepare("SELECT COUNT(*) n FROM chats").first<{n:number}>(),env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE status IN ('active','waiting_poll','polling')").first<{n:number}>(),env.DB.prepare("SELECT COUNT(*) n FROM ratings").first<{n:number}>()]);
     await send(env,chatId,`<b>لوحة فَصْل</b>\nالمستخدمون: ${u?.n||0}\nالمحادثات والمجموعات: ${c?.n||0}\nالجلسات الجارية: ${a?.n||0}\nالتقييمات: ${r?.n||0}\n\n/broadcast نص — إذاعة\n/story off story-id — إيقاف قصة\n/story on story-id — تفعيل قصة`);return;
   }
-  if(text.startsWith("/"))return;\n  if(m.chat.type!=="private"&&/^فصل[؟?!.,،…]*$/u.test(text)){const reply=await nextFaslReply(env,chatId);await send(env,chatId,escapeHtml(reply));return;}
+  if(text.startsWith("/"))return;
+  if(m.chat.type!=="private"&&/^فصل[؟?!.,،…]*$/u.test(text)){const reply=await nextFaslReply(env,chatId);await send(env,chatId,escapeHtml(reply));return;}
   const s=await getSession(env.DB,chatId);if(s&&s.mode==="private") await send(env,chatId,"اختر أحد الأزرار أسفل المشهد حتى يستمر السرد.");
 }
 async function onCallback(env:Env,q:NonNullable<TgUpdate["callback_query"]>){
