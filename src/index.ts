@@ -259,6 +259,7 @@ async function listStories(env:Env,chatId:string,category?:string){
     const keyboard=Object.entries(STORY_CATEGORY_LABELS).filter(([key])=>(counts.get(key)||0)>0).map(([key,label])=>[{text:`${label} · ${counts.get(key)}`,callback_data:`cat:${key}`}]);
     if(!keyboard.length){await send(env,chatId,"لا توجد قصص متاحة حاليًا.");return;}
     keyboard.push([{text:"🧠 الاختبارات",callback_data:"tests:menu"}]);
+    keyboard.push([{text:"🏁 تحدي المعلومات العامة",callback_data:"quiz:menu"}]);
     await send(env,chatId,"<b>مكتبة فَصْل</b>\nاختر القسم الذي يناسبك:",{inline_keyboard:keyboard});return;
   }
   const selected=active.filter(item=>category==="all"||item.story.category===category);
