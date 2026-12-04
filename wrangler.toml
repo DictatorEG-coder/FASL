@@ -5,8 +5,8 @@ workers_dev = true
 
 [vars]
 APP_NAME = "فَصْل | FASL"
-POLL_DELAY_SECONDS = "120"
-POLL_DURATION_SECONDS = "120"
+POLL_DELAY_SECONDS = "0"
+POLL_DURATION_SECONDS = "60"
 FRIDAY_REMINDER_ENABLED = "true"
 
 [[d1_databases]]

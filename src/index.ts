@@ -1,6 +1,8 @@
 import { STORIES, type Story, type Scene } from "./stories";
 import { TESTS, findTest, scoreTest, careerDepartments } from "./tests";
 import { createStoryState, applyEffects, stateSummary, buildStoryReview, availableByState, type StoryState } from "./story-engine";
+import { QUIZ_QUESTIONS } from "./quiz";
+import { DAILY_QUOTES, USER_QUOTES, DICTATOR_STYLE_QUOTES, FASL_REPLIES } from "./daily-content";
 
 interface Env {
   DB: D1Database;
@@ -16,6 +18,7 @@ type TgMessage = { message_id:number; chat:{id:number;type:string;title?:string}
 type TgUpdate = { update_id:number; message?:TgMessage; callback_query?:{id:string;from:{id:number;first_name?:string;username?:string};message?:TgMessage;data?:string}; poll?:{id:string;is_closed:boolean;options:{text:string;voter_count:number}[]}; my_chat_member?:unknown };
 type Session = {session_id:string;chat_id:string;user_id:string;story_id:string;scene_id:string;status:string;mode:"private"|"group";poll_id:string|null;poll_message_id?:number|null;pending_poll_scene:string|null;poll_due_at:number|null};
 type TestSession = { testId:string; chatId:string; userId:string; questionIndex:number; answers:number[] };
+type QuizSession = {session_id:string;chat_id:string;user_id:string;question_index:number;question_order_json:string;answers_json:string;status:"active"|"completed"|"abandoned"};
 const json = (v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{"content-type":"application/json; charset=utf-8"}});
 const now = ()=>Math.floor(Date.now()/1000);
 const id = ()=>crypto.randomUUID();
@@ -102,6 +105,119 @@ async function recordUser(env:Env,m:TgMessage){
   await env.DB.prepare("INSERT INTO chats(chat_id,chat_type,title) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,last_seen_at=CURRENT_TIMESTAMP").bind(String(m.chat.id),m.chat.type,m.chat.title||null).run();
 }
 const STORY_CATEGORY_LABELS:Record<string,string>={investigation:"🕵️ التحقيق في القضايا",horror_mystery:"👁️ الرعب والغموض",mystery:"🧩 الغموض والتشويق",adventure:"🧭 المغامرات والاستكشاف",survival:"🏕️ النجاة والكوارث",historical:"📜 القصص الواقعية والتاريخية",literary:"📚 الأدب والروايات",science_fiction:"🚀 الخيال العلمي والدراما"};
+
+function shuffleQuizTier(values:number[]){const result=[...values];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j]!,result[i]!];}return result;}
+function createQuizOrder(){const levels=["سهل","متوسط","صعب","صعب جدًا","خبير"];return levels.flatMap(level=>shuffleQuizTier(QUIZ_QUESTIONS.map((question,index)=>question.difficulty===level?index:-1).filter(index=>index>=0)).slice(0,3));}
+async function showQuizMenu(env:Env,chatId:string){
+  await send(env,chatId,"<b>🏁 تحدّي فَصْل — 15 سؤالًا</b>\n\nاختبر معلوماتك في جولة تتدرج من السهل إلى مستوى الخبير. لكل سؤال أربعة اختيارات، وبعد إجابتك يظهر التصحيح والتفسير والمصدر.\n\nيمكنك اللعب هنا أو في الخاص. في المجموعة تكون لكل عضو جلسة مستقلة، ولا يستطيع أحد الإجابة بدلًا منه.",{inline_keyboard:[[{text:"🚀 ابدأ التحدي",callback_data:"quiz:start"}]]});
+}
+async function renderQuizQuestion(env:Env,session:QuizSession){
+  const order=parse<number[]>(session.question_order_json),questionIndex=session.question_index;
+  const question=QUIZ_QUESTIONS[order[questionIndex]??-1];if(!question)return;
+  const keyboard=question.options.map((option,index)=>[{text:option,callback_data:`quiz:answer:${session.session_id}:${questionIndex}:${index}`}]);
+  await send(env,session.chat_id,`<b>🏁 تحدي فَصْل</b> · السؤال ${questionIndex+1}/15\nالمستوى: <b>${question.difficulty}</b>\n\n${escapeHtml(question.prompt)}`,{inline_keyboard:keyboard});
+}
+async function startQuiz(env:Env,chatId:string,userId:string){
+  let session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE chat_id=? AND user_id=? AND status='active'").bind(chatId,userId).first<QuizSession>();
+  if(!session){
+    const sessionId=id(),order=createQuizOrder();
+    await env.DB.prepare("INSERT OR IGNORE INTO quiz_sessions(session_id,chat_id,user_id,question_index,question_order_json,answers_json,status) VALUES(?,?,?,0,?,'[]','active')").bind(sessionId,chatId,userId,JSON.stringify(order)).run();
+    session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE chat_id=? AND user_id=? AND status='active'").bind(chatId,userId).first<QuizSession>();
+  }
+  if(!session){await send(env,chatId,"تعذر بدء التحدي الآن. حاول مرة أخرى.");return;}
+  if(session.question_index===0&&session.answers_json==="[]")await send(env,chatId,"بدأت الجولة! ركّز جيدًا؛ فالصعوبة ترتفع كل ثلاثة أسئلة.");
+  await renderQuizQuestion(env,session);
+}
+async function answerQuiz(env:Env,chatId:string,userId:string,sessionId:string,indexText:string,optionText:string){
+  const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE session_id=?").bind(sessionId).first<QuizSession>();
+  const questionIndex=Number(indexText),optionIndex=Number(optionText);
+  if(!session||session.chat_id!==chatId||session.user_id!==userId){await send(env,chatId,"هذا التحدي لا يخص حسابك.");return;}
+  if(session.status!=="active"||questionIndex!==session.question_index){await send(env,chatId,"تم تسجيل إجابة هذا السؤال بالفعل أو أن الزر لم يعد صالحًا.");return;}
+  const order=parse<number[]>(session.question_order_json),question=QUIZ_QUESTIONS[order[questionIndex]??-1];
+  if(!question||!Number.isInteger(optionIndex)||optionIndex<0||optionIndex>=question.options.length){await send(env,chatId,"اختيار غير صالح.");return;}
+  const answers=parse<number[]>(session.answers_json);answers.push(optionIndex);
+  const nextIndex=questionIndex+1,finished=nextIndex===15;
+  const update=await env.DB.prepare("UPDATE quiz_sessions SET answers_json=?,question_index=?,status=?,updated_at=CURRENT_TIMESTAMP,finished_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE finished_at END WHERE session_id=? AND chat_id=? AND user_id=? AND status='active' AND question_index=?").bind(JSON.stringify(answers),nextIndex,finished?"completed":"active",finished?1:0,sessionId,chatId,userId,questionIndex).run();
+  if(!update.meta.changes){await send(env,chatId,"وصلت إجابة أخرى أولًا؛ لم نحتسب ضغطتك المكررة.");return;}
+  const correct=optionIndex===question.correctIndex;
+  const source=`\n\nالمصدر: <a href="${escapeHtml(question.sourceUrl)}">${escapeHtml(question.sourceTitle)}</a>`;
+  const feedback=(correct?"<b>✅ إجابة صحيحة!</b>":"<b>❌ ليست الإجابة الصحيحة.</b>")+"\nالإجابة الصحيحة: <b>"+escapeHtml(question.options[question.correctIndex])+"</b>\n\n"+escapeHtml(question.explanation)+source;
+  await send(env,chatId,feedback);
+  if(!finished){
+    const updated={...session,question_index:nextIndex,answers_json:JSON.stringify(answers)};
+    await renderQuizQuestion(env,updated);return;
+  }
+  const correctCount=answers.reduce((score,answer,i)=>score+(answer===QUIZ_QUESTIONS[order[i]]!.correctIndex?1:0),0);
+  const passed=correctCount>=12;
+  const message=passed?"🏆 <b>أحسنت! اجتزت التحدي.</b>":"انتهت الجولة. لم تصل إلى درجة الاجتياز هذه المرة، والمحاولة القادمة بانتظارك.";
+  await send(env,chatId,`<b>النتيجة النهائية</b>\n\n${message}\nدرجتك: <b>${correctCount} من 15</b>\nحد الاجتياز: 12 من 15\n\n${correctCount===15?"علامة كاملة! مستوى خبير فعلًا.":passed?"أداء رائع؛ واصل توسيع معرفتك.":"راجع الشروحات والمصادر ثم جرّب من جديد."}`,{inline_keyboard:[[{text:"🔁 أعد المحاولة",callback_data:"quiz:start"}],[{text:"📚 قائمة التحدي",callback_data:"quiz:menu"}]]});
+}
+
+
+async function nextFaslReply(env:Env,chatId:string){
+  const key="fasl-reply:"+chatId;
+  for(let attempt=0;attempt<6;attempt++){
+    const row=await env.DB.prepare("SELECT value FROM settings WHERE key=?").bind(key).first<{value:string}>();
+    const previous=row?Number(row.value):-1;
+    let next=Math.floor(Math.random()*FASL_REPLIES.length);
+    if(FASL_REPLIES.length>1&&next===previous)next=(next+1+Math.floor(Math.random()*(FASL_REPLIES.length-1)))%FASL_REPLIES.length;
+    if(!row){
+      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)").bind(key,String(next)).run();
+      if(inserted.meta.changes)return FASL_REPLIES[next]!;
+    }else{
+      const updated=await env.DB.prepare("UPDATE settings SET value=? WHERE key=? AND value=?").bind(String(next),key,row.value).run();
+      if(updated.meta.changes)return FASL_REPLIES[next]!;
+    }
+  }
+  return FASL_REPLIES[Math.floor(Math.random()*FASL_REPLIES.length)]!;
+}
+async function publishDailyQuote(env:Env){
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(x=>x.type===type)?.value||"";
+  const year=Number(part("year")),month=Number(part("month")),day=Number(part("day")),hour=Number(part("hour")),minute=Number(part("minute"));
+  if(![15,23].includes(hour)||minute>4)return;
+  const date=`${part("year")}-${part("month")}-${part("day")}`;
+  const dayOfYear=Math.floor((Date.UTC(year,month-1,day)-Date.UTC(year,0,0))/86400000);
+  const slotNumber=dayOfYear*2+(hour===23?1:0);
+  const slotType=slotNumber%4;
+  const useUserQuote=slotType===0;
+  const useStyleQuote=slotType===1;
+  const fallback=useUserQuote
+    ? USER_QUOTES[Math.floor(slotNumber/4)%USER_QUOTES.length]
+    : useStyleQuote
+      ? DICTATOR_STYLE_QUOTES[Math.floor(slotNumber/4)%DICTATOR_STYLE_QUOTES.length]
+      : DAILY_QUOTES[Math.floor(slotNumber/2)%DAILY_QUOTES.length];
+  const slotKey=date+":"+hour;
+  let quoteText:string=fallback, attribution:string=useUserQuote
+    ? "<i>من كتابات Dictator_EG</i>"
+    : useStyleQuote
+      ? "<i>صياغة جديدة مستلهمة من أسلوب Dictator_EG</i>"
+      : "<i>نص أصلي من كتابة فَصْل</i>";
+  if(slotType>=2){
+    try{
+      const selected=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_slots(slot_key,quote_id) SELECT ?,id FROM book_quotes WHERE active=1 ORDER BY COALESCE(last_sent_at,'') ASC, RANDOM() LIMIT 1").bind(slotKey).run();
+      const slot=await env.DB.prepare("SELECT q.id,q.quote_text,q.book_title,q.author FROM daily_quote_slots s JOIN book_quotes q ON q.id=s.quote_id WHERE s.slot_key=? AND q.active=1").bind(slotKey).first<{id:string;quote_text:string;book_title:string;author:string}>();
+      if(slot){
+        quoteText=slot.quote_text;
+        attribution=`<i>«${escapeHtml(slot.book_title)}» — ${escapeHtml(slot.author)}</i>`;
+        if(selected.meta.changes)await env.DB.prepare("UPDATE book_quotes SET last_sent_at=CURRENT_TIMESTAMP WHERE id=?").bind(slot.id).run();
+      }
+    }catch(error){console.error("licensed quote selection failed; using original fallback",error);}
+  }
+  const chats=await env.DB.prepare("SELECT chat_id FROM chats").all<{chat_id:string}>();
+  for(const chat of chats.results){
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(slotKey,chat.chat_id).run();
+    if(!claim.meta.changes)continue;
+    try{
+      await send(env,chat.chat_id,"<b>✦ اقتباس اليوم من مكتبة فَصْل ✦</b>\n\n"+escapeHtml(quoteText)+"\n\n"+attribution);
+    }catch(error){
+      console.error("daily quote delivery failed",chat.chat_id,error);
+      await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(slotKey,chat.chat_id).run();
+    }
+  }
+  await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE delivered_at < datetime('now','-90 days')").run();
+}
+
 async function showTestsMenu(env:Env,chatId:string){
   const keyboard=TESTS.map(test=>[{text:test.title,callback_data:"test:start:"+test.id}]);
   keyboard.push([{text:"↩️ العودة إلى مكتبة القصص",callback_data:"cat:menu"}]);
@@ -166,6 +282,7 @@ async function listStories(env:Env,chatId:string,category?:string){
     const keyboard=Object.entries(STORY_CATEGORY_LABELS).filter(([key])=>(counts.get(key)||0)>0).map(([key,label])=>[{text:`${label} · ${counts.get(key)}`,callback_data:`cat:${key}`}]);
     if(!keyboard.length){await send(env,chatId,"لا توجد قصص متاحة حاليًا.");return;}
     keyboard.push([{text:"🧠 الاختبارات",callback_data:"tests:menu"}]);
+    keyboard.push([{text:"🏁 تحدي المعلومات العامة",callback_data:"quiz:menu"}]);
     await send(env,chatId,"<b>مكتبة فَصْل</b>\nاختر القسم الذي يناسبك:",{inline_keyboard:keyboard});return;
   }
   const selected=active.filter(item=>category==="all"||item.story.category===category);
@@ -181,7 +298,7 @@ async function closePollIfOpen(env:Env,s:Session){
   try{await tg(env,"stopPoll",{chat_id:s.chat_id,message_id:s.poll_message_id});}
   catch(e){console.error("stop poll failed",e);}
 }
-async function getSession(db:D1Database,chatId:string){return db.prepare("SELECT * FROM sessions WHERE chat_id=? AND status IN ('active','waiting_poll','polling')").bind(chatId).first<Session>();}
+async function getSession(db:D1Database,chatId:string){return db.prepare("SELECT * FROM sessions WHERE chat_id=? AND status IN ('active','waiting_poll','publishing_poll','polling')").bind(chatId).first<Session>();}
 async function showScene(env:Env,session:Session,story:Story,sceneId:string){
   const scene=story.scenes[sceneId]; if(!scene){await send(env,session.chat_id,"حدث خلل في مسار القصة. أوقفنا الجلسة لحماية تقدمك.");return;}
   if(scene.clue) await env.DB.prepare("INSERT OR IGNORE INTO session_clues(session_id,clue_id,title,detail) VALUES(?,?,?,?)").bind(session.session_id,scene.clue.id,scene.clue.title,scene.clue.detail).run();
@@ -200,7 +317,8 @@ async function showScene(env:Env,session:Session,story:Story,sceneId:string){
     await send(env,session.chat_id,`<b>${escapeHtml(story.title)}</b>\n\n${escapeHtml(sceneText)}${stateLine}`);
     if(story.caseFile) await send(env,session.chat_id,"أدوات التحقيق:",{inline_keyboard:[[{text:"📁 دفتر الأدلة",callback_data:`clues:${session.session_id}`},{text:"🕵️ استجواب المشتبه بهم",callback_data:`interrogate:${session.session_id}`}]]});
     if(scene.ending){await finish(env,session,scene,story);return;}
-    await env.DB.prepare("UPDATE sessions SET status='waiting_poll',pending_poll_scene=?,poll_due_at=? WHERE session_id=?").bind(sceneId,now()+Number(env.POLL_DELAY_SECONDS||120),session.session_id).run();
+    await env.DB.prepare("UPDATE sessions SET status='waiting_poll',pending_poll_scene=?,poll_due_at=? WHERE session_id=?").bind(sceneId,now(),session.session_id).run();
+    await publishDuePolls(env);
     return;
   }
   if(scene.ending){await send(env,session.chat_id,`<b>${escapeHtml(story.title)}</b>\n\n${escapeHtml(sceneText)}\n\n<b>انتهت القصة.</b>`);await finish(env,session,scene,story);return;}
@@ -246,10 +364,11 @@ async function onMessage(env:Env,m:TgMessage){
   const chatId=String(m.chat.id),userId=String(m.from?.id||"");
   const text=(m.text||"").trim();
   const command=(text.split(/\s+/,1)[0]||"").split("@")[0];
-  if(command==="/start"){await send(env,chatId,"أهلًا بك في <b>فَصْل</b> — قصص تفاعلية واختبارات تفكير وشخصية ومسار مهني.\n\n/stories — مكتبة القصص\n/tests — الاختبارات\n/help — المساعدة.");return;}
-  if(command==="/help"){await send(env,chatId,"/stories — أقسام مكتبة القصص\n/tests — اختبارات الشخصية والتفكير والعمل\n/stop — إنهاء الجلسة الحالية\n/admin — لوحة المالك (للمالك فقط)\n\nالاختبارات الشخصية والمهنية تعمل في الخاص لحماية إجاباتك.");return;}
+  if(command==="/start"){await send(env,chatId,"أهلًا بك في <b>فَصْل</b> — قصص تفاعلية واختبارات تفكير وشخصية ومسار مهني.\n\n/stories — مكتبة القصص\n/tests — الاختبارات\n/quiz — تحدي المعلومات العامة\n/help — المساعدة.");return;}
+  if(command==="/help"){await send(env,chatId,"/stories — أقسام مكتبة القصص\n/tests — اختبارات الشخصية والتفكير والعمل\n/quiz — تحدي المعلومات العامة\n/stop — إنهاء الجلسة الحالية\n/admin — لوحة المالك (للمالك فقط)\n\nالاختبارات الشخصية والمهنية تعمل في الخاص لحماية إجاباتك.");return;}
   if(command==="/stories"){await listStories(env,chatId);return;}
   if(command==="/tests"){await showTestsMenu(env,chatId);return;}
+  if(command==="/quiz"){await showQuizMenu(env,chatId);return;}
   if(command==="/stop"){const s=await getSession(env.DB,chatId);if(s){await closePollIfOpen(env,s);await env.DB.prepare("UPDATE sessions SET status='stopped',poll_id=NULL,pending_poll_scene=NULL,poll_due_at=NULL WHERE session_id=?").bind(s.session_id).run();await send(env,chatId,"أُوقفت الجلسة. يمكنك بدء قصة جديدة عبر /stories.");}else await send(env,chatId,"لا توجد جلسة نشطة.");return;}
   if(command==="/broadcast"){
     if(!isAdmin(env,userId)){await send(env,chatId,"هذا الأمر مخصص للمالك.");return;}
@@ -258,6 +377,34 @@ async function onMessage(env:Env,m:TgMessage){
     let ok=0,failed=0;
     for(const target of targets.results){try{await send(env,target.chat_id,escapeHtml(body));ok++;}catch{failed++;}}
     await send(env,chatId,`انتهت الإذاعة. وصلت إلى ${ok} محادثة، وفشلت ${failed}.`);return;
+  }
+  if(command==="/quote"){
+    if(!isAdmin(env,userId)){await send(env,chatId,"إدارة مكتبة الاقتباسات مخصصة للمالك.");return;}
+    const body=text.slice(command.length).trim();
+    const [action,...rest]=body.split(/\s+/);
+    if(action==="add"){
+      const fields=rest.join(" ").split("|").map(x=>x.trim());
+      if(fields.length!==5||fields.some(x=>!x)){await send(env,chatId,"أضف اقتباسًا بهذا التنسيق:\n/quote add النص | اسم الكتاب | المؤلف | مرجع الترخيص | نطاق الترخيص\n\nيجب أن يسمح الترخيص صراحةً بإعادة النشر داخل البوت.");return;}
+      const [quoteText,bookTitle,author,licenseReference,licenseScope]=fields;
+      if(quoteText.length>3000){await send(env,chatId,"الاقتباس أطول من الحد التقني المسموح (3000 حرف).");return;}
+      const quoteId=id();
+      await env.DB.prepare("INSERT INTO book_quotes(id,quote_text,book_title,author,license_reference,license_scope) VALUES(?,?,?,?,?,?)").bind(quoteId,quoteText,bookTitle,author,licenseReference,licenseScope).run();
+      await send(env,chatId,"أُضيف الاقتباس إلى مكتبة فَصْل.\nرقم السجل: <code>"+quoteId+"</code>\nسيُستخدم في المواعيد اليومية بالتناوب.");
+      return;
+    }
+    if(action==="list"){
+      const rows=await env.DB.prepare("SELECT id,book_title,author,active FROM book_quotes ORDER BY created_at DESC LIMIT 20").all<{id:string;book_title:string;author:string;active:number}>();
+      const total=await env.DB.prepare("SELECT COUNT(*) n FROM book_quotes").first<{n:number}>();
+      const lines=rows.results.map(x=>`• ${escapeHtml(x.book_title)} — ${escapeHtml(x.author)} | ${x.active?"نشط":"متوقف"} | <code>${x.id}</code>`);
+      await send(env,chatId,`<b>مكتبة الاقتباسات المرخّصة</b>\nالإجمالي: ${total?.n||0}\n\n${lines.join("\n")||"لا توجد اقتباسات بعد."}\n\n/quote off ID — إيقاف\n/quote on ID — تفعيل`);return;
+    }
+    if(action==="on"||action==="off"){
+      const quoteId=rest.join(" ").trim();
+      if(!quoteId){await send(env,chatId,"اكتب رقم سجل الاقتباس.");return;}
+      const result=await env.DB.prepare("UPDATE book_quotes SET active=? WHERE id=?").bind(action==="on"?1:0,quoteId).run();
+      await send(env,chatId,result.meta.changes?"تم تحديث حالة الاقتباس.":"لم أجد هذا السجل.");return;
+    }
+    await send(env,chatId,"أوامر مكتبة الاقتباسات:\n/quote add — إضافة اقتباس مرخّص\n/quote list — عرض المكتبة\n/quote on ID أو /quote off ID — إدارة النشر");return;
   }
   if(command==="/story"){
     if(!isAdmin(env,userId)){await send(env,chatId,"هذا الأمر مخصص للمالك.");return;}
@@ -272,12 +419,16 @@ async function onMessage(env:Env,m:TgMessage){
     await send(env,chatId,`<b>لوحة فَصْل</b>\nالمستخدمون: ${u?.n||0}\nالمحادثات والمجموعات: ${c?.n||0}\nالجلسات الجارية: ${a?.n||0}\nالتقييمات: ${r?.n||0}\n\n/broadcast نص — إذاعة\n/story off story-id — إيقاف قصة\n/story on story-id — تفعيل قصة`);return;
   }
   if(text.startsWith("/"))return;
+  if(m.chat.type!=="private"&&/^فصل[؟?!.,،…]*$/u.test(text)){const reply=await nextFaslReply(env,chatId);await send(env,chatId,escapeHtml(reply));return;}
   const s=await getSession(env.DB,chatId);if(s&&s.mode==="private") await send(env,chatId,"اختر أحد الأزرار أسفل المشهد حتى يستمر السرد.");
 }
 async function onCallback(env:Env,q:NonNullable<TgUpdate["callback_query"]>){
   await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
   const data=q.data||"",chatId=String(q.message?.chat.id||q.from.id),userId=String(q.from.id);
   if(data==="tests:menu"){await showTestsMenu(env,chatId);return;}
+  if(data==="quiz:menu"){await showQuizMenu(env,chatId);return;}
+  if(data==="quiz:start"){await startQuiz(env,chatId,userId);return;}
+  if(data.startsWith("quiz:answer:")){const [, , sessionId,indexText,optionText]=data.split(":");await answerQuiz(env,chatId,userId,sessionId||"",indexText||"",optionText||"");return;}
   if(data.startsWith("test:start:")){
     if(q.message?.chat.type!=="private"){await send(env,chatId,"افتح محادثة فَصْل الخاصة لإجراء الاختبار؛ إجاباتك ونتيجتك شخصية.");return;}
     const testId=data.slice("test:start:".length),test=findTest(testId);if(!test)return;
@@ -378,7 +529,10 @@ async function onCallback(env:Env,q:NonNullable<TgUpdate["callback_query"]>){
 }
 async function publishDuePolls(env:Env){
   const due=await env.DB.prepare("SELECT * FROM sessions WHERE status='waiting_poll' AND poll_due_at<=?").bind(now()).all<Session>();
-  for(const s of due.results){
+  for(const candidate of due.results){
+    const claimed=await env.DB.prepare("UPDATE sessions SET status='publishing_poll',updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='waiting_poll' AND poll_due_at<=?").bind(candidate.session_id,now()).run();
+    if(!claimed.meta.changes)continue;
+    const s=candidate;
     const story=await storyById(env.DB,s.story_id),scene=story?.scenes[s.pending_poll_scene||s.scene_id];
     if(!story||!scene||!scene.choices?.length){
       await env.DB.prepare("UPDATE sessions SET status='stopped',poll_id=NULL,pending_poll_scene=NULL,poll_due_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.session_id).run();
@@ -398,9 +552,9 @@ async function publishDuePolls(env:Env){
           catch(e){console.error("group choice image failed",e);await send(env,s.chat_id,`<b>${escapeHtml(choice.text)}</b>`);}
         } else await send(env,s.chat_id,`<b>${escapeHtml(choice.text)}</b>`);
       }
-      const p=await tg(env,"sendPoll",{chat_id:s.chat_id,question:"اختر القرار الذي تريدونه:",options:available.map(c=>c.text),is_anonymous:false,allows_multiple_answers:false,open_period:Number(env.POLL_DURATION_SECONDS||120)});
-      await env.DB.prepare("UPDATE sessions SET poll_id=?,poll_message_id=?,status='polling',updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='waiting_poll'").bind(p.id,p.message_id,s.session_id).run();
-    }catch(e){console.error("poll publish failed",e);await send(env,s.chat_id,"تعذر فتح التصويت. أعد المحاولة عبر /stop ثم /stories.");}
+      const p=await tg(env,"sendPoll",{chat_id:s.chat_id,question:"اختر القرار الذي تريدونه:",options:available.map(c=>c.text),is_anonymous:false,allows_multiple_answers:false,open_period:Number(env.POLL_DURATION_SECONDS||60)});
+      await env.DB.prepare("UPDATE sessions SET poll_id=?,poll_message_id=?,status='polling',updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='publishing_poll'").bind(p.id,p.message_id,s.session_id).run();
+    }catch(e){console.error("poll publish failed",e);await env.DB.prepare("UPDATE sessions SET status='waiting_poll',poll_due_at=?,updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='publishing_poll'").bind(now()+60,s.session_id).run();await send(env,s.chat_id,"تعذر فتح التصويت مؤقتًا؛ سنحاول فتحه تلقائيًا بعد قليل.");}
   }
 }
 async function resolvePoll(env:Env,poll:{id:string;is_closed:boolean;options:{text:string;voter_count:number}[]}){
@@ -462,8 +616,9 @@ async function resolvePoll(env:Env,poll:{id:string;is_closed:boolean;options:{te
     next=distinct.length===1?distinct[0]:"";
   }
   if(!next&&winners.length>1){
-    await env.DB.prepare("UPDATE sessions SET poll_id=NULL,status='waiting_poll',pending_poll_scene=?,poll_due_at=?,updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.scene_id,now()+15,s.session_id).run();
-    await send(env,s.chat_id,"تعادل التصويت بين مسارات مختلفة. لن نختار نيابةً عنكم؛ سنعيد التصويت بعد لحظات حتى تحسموا القرار.");
+    await env.DB.prepare("UPDATE sessions SET poll_id=NULL,status='waiting_poll',pending_poll_scene=?,poll_due_at=?,updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.scene_id,now(),s.session_id).run();
+    await send(env,s.chat_id,"تعادل التصويت بين مسارات مختلفة. لن نختار نيابةً عنكم؛ سنعيد التصويت الآن.");
+    await publishDuePolls(env);
     return;
   }
   await env.DB.prepare("UPDATE sessions SET poll_id=NULL,status='active',updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.session_id).run();
@@ -500,6 +655,6 @@ export default {
     catch(e){console.error("update failed",e);await env.DB.prepare("DELETE FROM processed_updates WHERE update_id=?").bind(update.update_id).run();return json({ok:false,error:"Temporary processing failure"},500);}
   },
   async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionContext){
-    ctx.waitUntil((async()=>{await ensureSeed(env.DB);await publishDuePolls(env);await fridayReminder(env);})());
+    ctx.waitUntil((async()=>{await ensureSeed(env.DB);await publishDuePolls(env);await publishDailyQuote(env);await fridayReminder(env);})());
   }
 };
