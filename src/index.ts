@@ -47,17 +47,21 @@ async function sendPhoto(env:Env,chat_id:string,photo:string,caption:string,repl
   return tg(env,"sendPhoto",{chat_id,photo,caption,parse_mode:"HTML",...(reply_markup?{reply_markup}:{})});
 }
 async function showMainMenu(env:Env,chatId:string){
-  await send(env,chatId,"<b>أهلًا بك في فَصْل</b>\n\nاختر ما تريد من الأزرار، ولن تحتاج إلى حفظ الأوامر.\n\n📚 القصص التفاعلية: 12 قصة\n🧠 الاختبارات: 6 اختبارات\n🏁 بنك الأسئلة: 45 سؤالًا\n✦ الحكمة: بحد أقصى حكمتين يوميًا.",{inline_keyboard:[
-    [{text:"📚 القصص (12)",callback_data:"cat:menu"}],
-    [{text:"🧠 الاختبارات (6)",callback_data:"tests:menu"},{text:"🏁 الأسئلة (45)",callback_data:"quiz:menu"}],
+  const count=await env.DB.prepare("SELECT COUNT(*) n FROM stories WHERE active=1").first<{n:number}>();
+  const storyCount=count?.n??STORIES.length;
+  await send(env,chatId,`<b>أهلًا بك في فَصْل</b>\n\nاختر ما تريد من الأزرار، ولن تحتاج إلى حفظ الأوامر.\n\n📚 القصص التفاعلية: ${storyCount} قصة\n🧠 الاختبارات: ${TESTS.length} اختبارات\n🏁 بنك الأسئلة: ${QUIZ_QUESTIONS.length} سؤالًا\n✦ الحكمة: بحد أقصى حكمتين يوميًا.`,{inline_keyboard:[
+    [{text:`📚 القصص (${storyCount})`,callback_data:"cat:menu"}],
+    [{text:`🧠 الاختبارات (${TESTS.length})`,callback_data:"tests:menu"},{text:`🏁 الأسئلة (${QUIZ_QUESTIONS.length})`,callback_data:"quiz:menu"}],
     [{text:"✦ حكمة اليوم",callback_data:"daily:quote"}]
   ]});
 }
 async function showGamesMenu(env:Env,chatId:string){
-  await send(env,chatId,"<b>🎮 ألعاب وأنشطة فَصْل</b>\n\nلدينا 12 قصة تفاعلية، و6 اختبارات، وتحدي معلومات عامة يضم 45 سؤالًا.\n\nاكتب «قصة» لعرض القصص، أو «اختبار» لعرض الاختبارات، أو «سؤال» لبدء التحدي، أو «حكمة» للحصول على حكمة. ويمكنك استخدام الأزرار مباشرة:",{inline_keyboard:[
-    [{text:"📚 القصص · 12",callback_data:"cat:menu"}],
-    [{text:"🧠 الاختبارات · 6",callback_data:"tests:menu"}],
-    [{text:"🏁 تحدي الأسئلة · 45",callback_data:"quiz:menu"}],
+  const count=await env.DB.prepare("SELECT COUNT(*) n FROM stories WHERE active=1").first<{n:number}>();
+  const storyCount=count?.n??STORIES.length;
+  await send(env,chatId,`<b>🎮 ألعاب وأنشطة فَصْل</b>\n\nلدينا ${storyCount} قصة تفاعلية، و${TESTS.length} اختبارات، وتحدي معلومات عامة يضم ${QUIZ_QUESTIONS.length} سؤالًا.\n\nاكتب «قصة» لعرض القصص، أو «اختبار» لعرض الاختبارات، أو «سؤال» لبدء التحدي، أو «حكمة» للحصول على حكمة. ويمكنك استخدام الأزرار مباشرة:`,{inline_keyboard:[
+    [{text:`📚 القصص · ${storyCount}`,callback_data:"cat:menu"}],
+    [{text:`🧠 الاختبارات · ${TESTS.length}`,callback_data:"tests:menu"}],
+    [{text:`🏁 تحدي الأسئلة · ${QUIZ_QUESTIONS.length}`,callback_data:"quiz:menu"}],
     [{text:"✦ حكمة اليوم",callback_data:"daily:quote"}]
   ]});
 }
