@@ -181,7 +181,7 @@ async function closePollIfOpen(env:Env,s:Session){
   try{await tg(env,"stopPoll",{chat_id:s.chat_id,message_id:s.poll_message_id});}
   catch(e){console.error("stop poll failed",e);}
 }
-async function getSession(db:D1Database,chatId:string){return db.prepare("SELECT * FROM sessions WHERE chat_id=? AND status IN ('active','waiting_poll','polling')").bind(chatId).first<Session>();}
+async function getSession(db:D1Database,chatId:string){return db.prepare("SELECT * FROM sessions WHERE chat_id=? AND status IN ('active','waiting_poll','publishing_poll','polling')").bind(chatId).first<Session>();}
 async function showScene(env:Env,session:Session,story:Story,sceneId:string){
   const scene=story.scenes[sceneId]; if(!scene){await send(env,session.chat_id,"حدث خلل في مسار القصة. أوقفنا الجلسة لحماية تقدمك.");return;}
   if(scene.clue) await env.DB.prepare("INSERT OR IGNORE INTO session_clues(session_id,clue_id,title,detail) VALUES(?,?,?,?)").bind(session.session_id,scene.clue.id,scene.clue.title,scene.clue.detail).run();
@@ -200,7 +200,8 @@ async function showScene(env:Env,session:Session,story:Story,sceneId:string){
     await send(env,session.chat_id,`<b>${escapeHtml(story.title)}</b>\n\n${escapeHtml(sceneText)}${stateLine}`);
     if(story.caseFile) await send(env,session.chat_id,"أدوات التحقيق:",{inline_keyboard:[[{text:"📁 دفتر الأدلة",callback_data:`clues:${session.session_id}`},{text:"🕵️ استجواب المشتبه بهم",callback_data:`interrogate:${session.session_id}`}]]});
     if(scene.ending){await finish(env,session,scene,story);return;}
-    await env.DB.prepare("UPDATE sessions SET status='waiting_poll',pending_poll_scene=?,poll_due_at=? WHERE session_id=?").bind(sceneId,now()+Number(env.POLL_DELAY_SECONDS||120),session.session_id).run();
+    await env.DB.prepare("UPDATE sessions SET status='waiting_poll',pending_poll_scene=?,poll_due_at=? WHERE session_id=?").bind(sceneId,now(),session.session_id).run();
+    await publishDuePolls(env);
     return;
   }
   if(scene.ending){await send(env,session.chat_id,`<b>${escapeHtml(story.title)}</b>\n\n${escapeHtml(sceneText)}\n\n<b>انتهت القصة.</b>`);await finish(env,session,scene,story);return;}
@@ -378,7 +379,10 @@ async function onCallback(env:Env,q:NonNullable<TgUpdate["callback_query"]>){
 }
 async function publishDuePolls(env:Env){
   const due=await env.DB.prepare("SELECT * FROM sessions WHERE status='waiting_poll' AND poll_due_at<=?").bind(now()).all<Session>();
-  for(const s of due.results){
+  for(const candidate of due.results){
+    const claimed=await env.DB.prepare("UPDATE sessions SET status='publishing_poll',updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='waiting_poll' AND poll_due_at<=?").bind(candidate.session_id,now()).run();
+    if(!claimed.meta.changes)continue;
+    const s=candidate;
     const story=await storyById(env.DB,s.story_id),scene=story?.scenes[s.pending_poll_scene||s.scene_id];
     if(!story||!scene||!scene.choices?.length){
       await env.DB.prepare("UPDATE sessions SET status='stopped',poll_id=NULL,pending_poll_scene=NULL,poll_due_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.session_id).run();
@@ -398,9 +402,9 @@ async function publishDuePolls(env:Env){
           catch(e){console.error("group choice image failed",e);await send(env,s.chat_id,`<b>${escapeHtml(choice.text)}</b>`);}
         } else await send(env,s.chat_id,`<b>${escapeHtml(choice.text)}</b>`);
       }
-      const p=await tg(env,"sendPoll",{chat_id:s.chat_id,question:"اختر القرار الذي تريدونه:",options:available.map(c=>c.text),is_anonymous:false,allows_multiple_answers:false,open_period:Number(env.POLL_DURATION_SECONDS||120)});
-      await env.DB.prepare("UPDATE sessions SET poll_id=?,poll_message_id=?,status='polling',updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='waiting_poll'").bind(p.id,p.message_id,s.session_id).run();
-    }catch(e){console.error("poll publish failed",e);await send(env,s.chat_id,"تعذر فتح التصويت. أعد المحاولة عبر /stop ثم /stories.");}
+      const p=await tg(env,"sendPoll",{chat_id:s.chat_id,question:"اختر القرار الذي تريدونه:",options:available.map(c=>c.text),is_anonymous:false,allows_multiple_answers:false,open_period:Number(env.POLL_DURATION_SECONDS||60)});
+      await env.DB.prepare("UPDATE sessions SET poll_id=?,poll_message_id=?,status='polling',updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='publishing_poll'").bind(p.id,p.message_id,s.session_id).run();
+    }catch(e){console.error("poll publish failed",e);await env.DB.prepare("UPDATE sessions SET status='waiting_poll',poll_due_at=?,updated_at=CURRENT_TIMESTAMP WHERE session_id=? AND status='publishing_poll'").bind(now()+60,s.session_id).run();await send(env,s.chat_id,"تعذر فتح التصويت مؤقتًا؛ سنحاول فتحه تلقائيًا بعد قليل.");}
   }
 }
 async function resolvePoll(env:Env,poll:{id:string;is_closed:boolean;options:{text:string;voter_count:number}[]}){
@@ -462,8 +466,9 @@ async function resolvePoll(env:Env,poll:{id:string;is_closed:boolean;options:{te
     next=distinct.length===1?distinct[0]:"";
   }
   if(!next&&winners.length>1){
-    await env.DB.prepare("UPDATE sessions SET poll_id=NULL,status='waiting_poll',pending_poll_scene=?,poll_due_at=?,updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.scene_id,now()+15,s.session_id).run();
-    await send(env,s.chat_id,"تعادل التصويت بين مسارات مختلفة. لن نختار نيابةً عنكم؛ سنعيد التصويت بعد لحظات حتى تحسموا القرار.");
+    await env.DB.prepare("UPDATE sessions SET poll_id=NULL,status='waiting_poll',pending_poll_scene=?,poll_due_at=?,updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.scene_id,now(),s.session_id).run();
+    await send(env,s.chat_id,"تعادل التصويت بين مسارات مختلفة. لن نختار نيابةً عنكم؛ سنعيد التصويت الآن.");
+    await publishDuePolls(env);
     return;
   }
   await env.DB.prepare("UPDATE sessions SET poll_id=NULL,status='active',updated_at=CURRENT_TIMESTAMP WHERE session_id=?").bind(s.session_id).run();
