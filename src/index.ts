@@ -140,7 +140,8 @@ async function answerQuiz(env:Env,chatId:string,userId:string,sessionId:string,i
   if(!update.meta.changes){await send(env,chatId,"وصلت إجابة أخرى أولًا؛ لم نحتسب ضغطتك المكررة.");return;}
   const correct=optionIndex===question.correctIndex;
   const source=`\n\nالمصدر: <a href="${escapeHtml(question.sourceUrl)}">${escapeHtml(question.sourceTitle)}</a>`;
-  await send(env,chatId,(correct?"<b>✅ إجابة صحيحة!</b>":"<b>❌ ليست الإجابة الصحيحة.</b>")+\`\nالإجابة الصحيحة: <b>${escapeHtml(question.options[question.correctIndex])}</b>\n\n${escapeHtml(question.explanation)}\`+source);
+  const feedback=(correct?"<b>✅ إجابة صحيحة!</b>":"<b>❌ ليست الإجابة الصحيحة.</b>")+"\nالإجابة الصحيحة: <b>"+escapeHtml(question.options[question.correctIndex])+"</b>\n\n"+escapeHtml(question.explanation)+source;
+  await send(env,chatId,feedback);
   if(!finished){
     const updated={...session,question_index:nextIndex,answers_json:JSON.stringify(answers)};
     await renderQuizQuestion(env,updated);return;
