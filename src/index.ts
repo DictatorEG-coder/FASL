@@ -2,6 +2,7 @@ import { STORIES, type Story, type Scene } from "./stories";
 import { TESTS, findTest, scoreTest, careerDepartments } from "./tests";
 import { createStoryState, applyEffects, stateSummary, buildStoryReview, availableByState, type StoryState } from "./story-engine";
 import { QUIZ_QUESTIONS } from "./quiz";
+import { DAILY_QUOTES, FASL_REPLIES } from "./daily-content";
 
 interface Env {
   DB: D1Database;
@@ -152,7 +153,48 @@ async function answerQuiz(env:Env,chatId:string,userId:string,sessionId:string,i
   await send(env,chatId,`<b>النتيجة النهائية</b>\n\n${message}\nدرجتك: <b>${correctCount} من 15</b>\nحد الاجتياز: 12 من 15\n\n${correctCount===15?"علامة كاملة! مستوى خبير فعلًا.":passed?"أداء رائع؛ واصل توسيع معرفتك.":"راجع الشروحات والمصادر ثم جرّب من جديد."}`,{inline_keyboard:[[{text:"🔁 أعد المحاولة",callback_data:"quiz:start"}],[{text:"📚 قائمة التحدي",callback_data:"quiz:menu"}]]});
 }
 
-async function showTestsMenu(env:Env,chatId:string){
+
+async function nextFaslReply(env:Env,chatId:string){
+  const key="fasl-reply:"+chatId;
+  for(let attempt=0;attempt<6;attempt++){
+    const row=await env.DB.prepare("SELECT value FROM settings WHERE key=?").bind(key).first<{value:string}>();
+    const previous=row?Number(row.value):-1;
+    let next=Math.floor(Math.random()*FASL_REPLIES.length);
+    if(FASL_REPLIES.length>1&&next===previous)next=(next+1+Math.floor(Math.random()*(FASL_REPLIES.length-1)))%FASL_REPLIES.length;
+    if(!row){
+      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)").bind(key,String(next)).run();
+      if(inserted.meta.changes)return FASL_REPLIES[next]!;
+    }else{
+      const updated=await env.DB.prepare("UPDATE settings SET value=? WHERE key=? AND value=?").bind(String(next),key,row.value).run();
+      if(updated.meta.changes)return FASL_REPLIES[next]!;
+    }
+  }
+  return FASL_REPLIES[Math.floor(Math.random()*FASL_REPLIES.length)]!;
+}
+async function publishDailyQuote(env:Env){
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(x=>x.type===type)?.value||"";
+  const year=Number(part("year")),month=Number(part("month")),day=Number(part("day")),hour=Number(part("hour")),minute=Number(part("minute"));
+  if(![15,23].includes(hour)||minute>4)return;
+  const date=`${part("year")}-${part("month")}-${part("day")}`;
+  const dayOfYear=Math.floor((Date.UTC(year,month-1,day)-Date.UTC(year,0,0))/86400000);
+  const quoteIndex=(dayOfYear*2+(hour===23?1:0))%DAILY_QUOTES.length;
+  const quote=DAILY_QUOTES[quoteIndex];
+  const slotKey=date+":"+hour;
+  const chats=await env.DB.prepare("SELECT chat_id FROM chats").all<{chat_id:string}>();
+  for(const chat of chats.results){
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(slotKey,chat.chat_id).run();
+    if(!claim.meta.changes)continue;
+    try{
+      await send(env,chat.chat_id,"<b>✦ حكمة اليوم من دفتر فَصْل ✦</b>\n\n"+escapeHtml(quote)+"\n\n<i>نص أصلي من كتابة فَصْل</i>");
+    }catch(error){
+      console.error("daily quote delivery failed",chat.chat_id,error);
+      await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(slotKey,chat.chat_id).run();
+    }
+  }
+  await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE delivered_at < datetime('now','-90 days')").run();
+}
+\nasync function showTestsMenu(env:Env,chatId:string){
   const keyboard=TESTS.map(test=>[{text:test.title,callback_data:"test:start:"+test.id}]);
   keyboard.push([{text:"↩️ العودة إلى مكتبة القصص",callback_data:"cat:menu"}]);
   await send(env,chatId,"<b>🧠 اختبارات فَصْل</b>\n\nاختبارات تفاعلية لاستكشاف أسلوب التفكير والميول المهنية. النتائج استرشادية وليست تشخيصًا نفسيًا أو قرار توظيف.",{inline_keyboard:keyboard});
@@ -323,7 +365,7 @@ async function onMessage(env:Env,m:TgMessage){
     const [u,c,a,r]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM users").first<{n:number}>(),env.DB.prepare("SELECT COUNT(*) n FROM chats").first<{n:number}>(),env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE status IN ('active','waiting_poll','polling')").first<{n:number}>(),env.DB.prepare("SELECT COUNT(*) n FROM ratings").first<{n:number}>()]);
     await send(env,chatId,`<b>لوحة فَصْل</b>\nالمستخدمون: ${u?.n||0}\nالمحادثات والمجموعات: ${c?.n||0}\nالجلسات الجارية: ${a?.n||0}\nالتقييمات: ${r?.n||0}\n\n/broadcast نص — إذاعة\n/story off story-id — إيقاف قصة\n/story on story-id — تفعيل قصة`);return;
   }
-  if(text.startsWith("/"))return;
+  if(text.startsWith("/"))return;\n  if(m.chat.type!=="private"&&/^فصل[؟?!.,،…]*$/u.test(text)){const reply=await nextFaslReply(env,chatId);await send(env,chatId,escapeHtml(reply));return;}
   const s=await getSession(env.DB,chatId);if(s&&s.mode==="private") await send(env,chatId,"اختر أحد الأزرار أسفل المشهد حتى يستمر السرد.");
 }
 async function onCallback(env:Env,q:NonNullable<TgUpdate["callback_query"]>){
@@ -559,6 +601,6 @@ export default {
     catch(e){console.error("update failed",e);await env.DB.prepare("DELETE FROM processed_updates WHERE update_id=?").bind(update.update_id).run();return json({ok:false,error:"Temporary processing failure"},500);}
   },
   async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionContext){
-    ctx.waitUntil((async()=>{await ensureSeed(env.DB);await publishDuePolls(env);await fridayReminder(env);})());
+    ctx.waitUntil((async()=>{await ensureSeed(env.DB);await publishDuePolls(env);await publishDailyQuote(env);await fridayReminder(env);})());
   }
 };
