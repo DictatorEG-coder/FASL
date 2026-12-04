@@ -200,6 +200,8 @@ export const EXTRA_STORIES: Story[] = [
     }
   },
 
+ ];
+
 type NewStoryInput = { id:string; category:Story["category"]; title:string; description:string; genre:string; chapters:string[]; endings:[string,string,string]; actions:string[] };
 function buildLongStory(input:NewStoryInput):Story {
   const edges:[number,number][]=[[2,3],[4,5],[5,6],[7,8],[8,9],[9,10],[11,12],[12,13],[13,14],[14,15],[16,17],[16,18],[17,18],[16,17],[17,18]];
@@ -339,5 +341,3 @@ endings:[
 ]})
 ];
 EXTRA_STORIES.push(...NEW_STORIES);
-
-];
