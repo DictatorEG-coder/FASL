@@ -2,7 +2,7 @@ import { STORIES, type Story, type Scene } from "./stories";
 import { TESTS, findTest, scoreTest, careerDepartments } from "./tests";
 import { createStoryState, applyEffects, stateSummary, buildStoryReview, availableByState, type StoryState } from "./story-engine";
 import { QUIZ_QUESTIONS } from "./quiz";
-import { DAILY_QUOTES, FASL_REPLIES } from "./daily-content";
+import { DAILY_QUOTES, USER_QUOTES, FASL_REPLIES } from "./daily-content";
 
 interface Env {
   DB: D1Database;
@@ -178,9 +178,15 @@ async function publishDailyQuote(env:Env){
   if(![15,23].includes(hour)||minute>4)return;
   const date=`${part("year")}-${part("month")}-${part("day")}`;
   const dayOfYear=Math.floor((Date.UTC(year,month-1,day)-Date.UTC(year,0,0))/86400000);
-  const fallback=DAILY_QUOTES[(dayOfYear*2+(hour===23?1:0))%DAILY_QUOTES.length];
+  const slotNumber=dayOfYear*2+(hour===23?1:0);
+  const useUserQuote=slotNumber%3===0;
+  const fallback=useUserQuote
+    ? USER_QUOTES[Math.floor(slotNumber/3)%USER_QUOTES.length]
+    : DAILY_QUOTES[(slotNumber-Math.floor(slotNumber/3))%DAILY_QUOTES.length];
   const slotKey=date+":"+hour;
-  let quoteText:string=fallback, attribution:string="<i>نص أصلي من كتابة فَصْل</i>";
+  let quoteText:string=fallback, attribution:string=useUserQuote
+    ? "<i>من كتابات Dictator_EG</i>"
+    : "<i>نص أصلي من كتابة فَصْل</i>";
   try{
     const selected=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_slots(slot_key,quote_id) SELECT ?,id FROM book_quotes WHERE active=1 ORDER BY COALESCE(last_sent_at,'') ASC, RANDOM() LIMIT 1").bind(slotKey).run();
     const slot=await env.DB.prepare("SELECT q.id,q.quote_text,q.book_title,q.author FROM daily_quote_slots s JOIN book_quotes q ON q.id=s.quote_id WHERE s.slot_key=? AND q.active=1").bind(slotKey).first<{id:string;quote_text:string;book_title:string;author:string}>();
