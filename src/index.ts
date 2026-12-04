@@ -180,7 +180,7 @@ async function publishDailyQuote(env:Env){
   const dayOfYear=Math.floor((Date.UTC(year,month-1,day)-Date.UTC(year,0,0))/86400000);
   const fallback=DAILY_QUOTES[(dayOfYear*2+(hour===23?1:0))%DAILY_QUOTES.length];
   const slotKey=date+":"+hour;
-  let quoteText=fallback, attribution="<i>نص أصلي من كتابة فَصْل</i>";
+  let quoteText:string=fallback, attribution:string="<i>نص أصلي من كتابة فَصْل</i>";
   try{
     const selected=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_slots(slot_key,quote_id) SELECT ?,id FROM book_quotes WHERE active=1 ORDER BY COALESCE(last_sent_at,'') ASC, RANDOM() LIMIT 1").bind(slotKey).run();
     const slot=await env.DB.prepare("SELECT q.id,q.quote_text,q.book_title,q.author FROM daily_quote_slots s JOIN book_quotes q ON q.id=s.quote_id WHERE s.slot_key=? AND q.active=1").bind(slotKey).first<{id:string;quote_text:string;book_title:string;author:string}>();
