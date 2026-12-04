@@ -95,5 +95,6 @@ export const EXTRA_QUIZ_QUESTIONS: QuizQuestion[] = [
   q("extra-plate-boundary","خبير","أي نوع من حدود الصفائح يرتبط عادةً بتكوّن قشرة محيطية جديدة عند حيود وسط المحيط؟",["تقاربي","تباعدي","تحويلي","حدود خاملة تمامًا"],1,"عند الحدود التباعدية تتباعد الصفائح وتصعد الصهارة لتكوّن قشرة محيطية جديدة.","USGS — Plate Tectonics","https://www.usgs.gov/programs/earthquake-hazards/science/plate-tectonics"),
   q("extra-cantor","خبير","أي مفهوم رياضي أثبت جورج كانتور بشأن مجموعة الأعداد الحقيقية؟",["أنها منتهية","أنها غير قابلة للعد","أنها مساوية للأعداد الطبيعية في القدرة","أنها لا تحتوي كسورًا"],1,"برهن كانتور أن الأعداد الحقيقية غير قابلة للعد، بخلاف الأعداد الطبيعية.","Stanford Encyclopedia of Philosophy — Georg Cantor","https://plato.stanford.edu/entries/cantor/"),
   q("extra-roman-constantinople","خبير","في أي عام سقطت القسطنطينية بيد العثمانيين؟",["1204","1453","1492","1517"],1,"سقطت القسطنطينية عام 1453 في عهد السلطان محمد الثاني، المعروف بمحمد الفاتح.","Britannica — Fall of Constantinople","https://www.britannica.com/event/Fall-of-Constantinople-1453"),
-];
+  q("extra-rutherford-gold","خبير","ما الظاهرة التي كشفتها تجربة رذرفورد الشهيرة لرقائق الذهب عن بنية الذرة؟",["أن الذرة كتلة صلبة متجانسة","أن معظم حجم الذرة فراغ وتتركز كتلتها في نواة صغيرة","أن الإلكترونات داخل النواة","أن النواة سالبة الشحنة"],1,"أظهرت تجربة تشتت جسيمات ألفا أن معظم الذرة فراغ، وأن شحنتها الموجبة وكتلتها تتركزان في نواة صغيرة كثيفة.","Nobel Prize — Ernest Rutherford","https://www.nobelprize.org/prizes/chemistry/1908/rutherford/facts/"),
 
+];
