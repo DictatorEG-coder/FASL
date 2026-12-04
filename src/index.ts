@@ -156,7 +156,7 @@ const STORY_CATEGORY_LABELS:Record<string,string>={investigation:"🕵️ الت
 function shuffleQuizTier(values:number[]){const result=[...values];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j]!,result[i]!];}return result;}
 function createQuizOrder(){const levels=["سهل","متوسط","صعب","صعب جدًا","خبير"];return levels.flatMap(level=>shuffleQuizTier(QUIZ_QUESTIONS.map((question,index)=>question.difficulty===level?index:-1).filter(index=>index>=0)).slice(0,3));}
 async function showQuizMenu(env:Env,chatId:string){
-  await send(env,chatId,"<b>🏁 تحدّي فَصْل — 45 سؤالًا في البنك</b>\n\nتتكون الجولة الواحدة من 15 سؤالًا متدرجًا من السهل إلى مستوى الخبير، وتُختار الأسئلة عشوائيًا من البنك. بعد كل إجابة يظهر التصحيح والتفسير والمصدر.\n\nيمكنك اللعب هنا أو في الخاص، ولكل لاعب جلسة مستقلة.",{inline_keyboard:[[{text:"🚀 ابدأ التحدي · 15 سؤالًا",callback_data:"quiz:start"}],[{text:"↩️ القائمة الرئيسية",callback_data:"menu:main"}]]});
+  await send(env,chatId,"<b>🏁 تحدّي فَصْل — ${QUIZ_QUESTIONS.length} سؤالًا في البنك</b>\n\nتتكون الجولة الواحدة من 15 سؤالًا متدرجًا من السهل إلى مستوى الخبير، وتُختار الأسئلة عشوائيًا من البنك: ثلاثة أسئلة من كل مستوى. بعد كل إجابة يظهر التصحيح والتفسير والمصدر.\n\nيمكنك اللعب هنا أو في الخاص، ولكل لاعب جلسة مستقلة.",{inline_keyboard:[[{text:"🚀 ابدأ التحدي · 15 سؤالًا",callback_data:"quiz:start"}],[{text:"↩️ القائمة الرئيسية",callback_data:"menu:main"}]]});
 }
 async function renderQuizQuestion(env:Env,session:QuizSession){
   const order=parse<number[]>(session.question_order_json),questionIndex=session.question_index;
