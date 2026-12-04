@@ -107,7 +107,7 @@ async function recordUser(env:Env,m:TgMessage){
 const STORY_CATEGORY_LABELS:Record<string,string>={investigation:"🕵️ التحقيق في القضايا",horror_mystery:"👁️ الرعب والغموض",mystery:"🧩 الغموض والتشويق",adventure:"🧭 المغامرات والاستكشاف",survival:"🏕️ النجاة والكوارث",historical:"📜 القصص الواقعية والتاريخية",literary:"📚 الأدب والروايات",science_fiction:"🚀 الخيال العلمي والدراما"};
 
 function shuffleQuizTier(values:number[]){const result=[...values];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j]!,result[i]!];}return result;}
-function createQuizOrder(){return [0,1,2,3,4].flatMap(tier=>shuffleQuizTier(Array.from({length:3},(_,i)=>tier*3+i)));}
+function createQuizOrder(){const levels=["سهل","متوسط","صعب","صعب جدًا","خبير"];return levels.flatMap(level=>shuffleQuizTier(QUIZ_QUESTIONS.map((question,index)=>question.difficulty===level?index:-1).filter(index=>index>=0)).slice(0,3));}
 async function showQuizMenu(env:Env,chatId:string){
   await send(env,chatId,"<b>🏁 تحدّي فَصْل — 15 سؤالًا</b>\n\nاختبر معلوماتك في جولة تتدرج من السهل إلى مستوى الخبير. لكل سؤال أربعة اختيارات، وبعد إجابتك يظهر التصحيح والتفسير والمصدر.\n\nيمكنك اللعب هنا أو في الخاص. في المجموعة تكون لكل عضو جلسة مستقلة، ولا يستطيع أحد الإجابة بدلًا منه.",{inline_keyboard:[[{text:"🚀 ابدأ التحدي",callback_data:"quiz:start"}]]});
 }
