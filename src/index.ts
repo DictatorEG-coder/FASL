@@ -178,15 +178,24 @@ async function publishDailyQuote(env:Env){
   if(![15,23].includes(hour)||minute>4)return;
   const date=`${part("year")}-${part("month")}-${part("day")}`;
   const dayOfYear=Math.floor((Date.UTC(year,month-1,day)-Date.UTC(year,0,0))/86400000);
-  const quoteIndex=(dayOfYear*2+(hour===23?1:0))%DAILY_QUOTES.length;
-  const quote=DAILY_QUOTES[quoteIndex];
+  const fallback=DAILY_QUOTES[(dayOfYear*2+(hour===23?1:0))%DAILY_QUOTES.length];
   const slotKey=date+":"+hour;
+  let quoteText=fallback, attribution="<i>نص أصلي من كتابة فَصْل</i>";
+  try{
+    const selected=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_slots(slot_key,quote_id) SELECT ?,id FROM book_quotes WHERE active=1 ORDER BY COALESCE(last_sent_at,'') ASC, RANDOM() LIMIT 1").bind(slotKey).run();
+    const slot=await env.DB.prepare("SELECT q.id,q.quote_text,q.book_title,q.author FROM daily_quote_slots s JOIN book_quotes q ON q.id=s.quote_id WHERE s.slot_key=? AND q.active=1").bind(slotKey).first<{id:string;quote_text:string;book_title:string;author:string}>();
+    if(slot){
+      quoteText=slot.quote_text;
+      attribution=`<i>«${escapeHtml(slot.book_title)}» — ${escapeHtml(slot.author)}</i>`;
+      if(selected.meta.changes)await env.DB.prepare("UPDATE book_quotes SET last_sent_at=CURRENT_TIMESTAMP WHERE id=?").bind(slot.id).run();
+    }
+  }catch(error){console.error("licensed quote selection failed; using original fallback",error);}
   const chats=await env.DB.prepare("SELECT chat_id FROM chats").all<{chat_id:string}>();
   for(const chat of chats.results){
     const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(slotKey,chat.chat_id).run();
     if(!claim.meta.changes)continue;
     try{
-      await send(env,chat.chat_id,"<b>✦ حكمة اليوم من دفتر فَصْل ✦</b>\n\n"+escapeHtml(quote)+"\n\n<i>نص أصلي من كتابة فَصْل</i>");
+      await send(env,chat.chat_id,"<b>✦ اقتباس اليوم من مكتبة فَصْل ✦</b>\n\n"+escapeHtml(quoteText)+"\n\n"+attribution);
     }catch(error){
       console.error("daily quote delivery failed",chat.chat_id,error);
       await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(slotKey,chat.chat_id).run();
@@ -354,6 +363,34 @@ async function onMessage(env:Env,m:TgMessage){
     let ok=0,failed=0;
     for(const target of targets.results){try{await send(env,target.chat_id,escapeHtml(body));ok++;}catch{failed++;}}
     await send(env,chatId,`انتهت الإذاعة. وصلت إلى ${ok} محادثة، وفشلت ${failed}.`);return;
+  }
+  if(command==="/quote"){
+    if(!isAdmin(env,userId)){await send(env,chatId,"إدارة مكتبة الاقتباسات مخصصة للمالك.");return;}
+    const body=text.slice(command.length).trim();
+    const [action,...rest]=body.split(/\s+/);
+    if(action==="add"){
+      const fields=rest.join(" ").split("|").map(x=>x.trim());
+      if(fields.length!==5||fields.some(x=>!x)){await send(env,chatId,"أضف اقتباسًا بهذا التنسيق:\n/quote add النص | اسم الكتاب | المؤلف | مرجع الترخيص | نطاق الترخيص\n\nيجب أن يسمح الترخيص صراحةً بإعادة النشر داخل البوت.");return;}
+      const [quoteText,bookTitle,author,licenseReference,licenseScope]=fields;
+      if(quoteText.length>3000){await send(env,chatId,"الاقتباس أطول من الحد التقني المسموح (3000 حرف).");return;}
+      const quoteId=id();
+      await env.DB.prepare("INSERT INTO book_quotes(id,quote_text,book_title,author,license_reference,license_scope) VALUES(?,?,?,?,?,?)").bind(quoteId,quoteText,bookTitle,author,licenseReference,licenseScope).run();
+      await send(env,chatId,"أُضيف الاقتباس إلى مكتبة فَصْل.\nرقم السجل: <code>"+quoteId+"</code>\nسيُستخدم في المواعيد اليومية بالتناوب.");
+      return;
+    }
+    if(action==="list"){
+      const rows=await env.DB.prepare("SELECT id,book_title,author,active FROM book_quotes ORDER BY created_at DESC LIMIT 20").all<{id:string;book_title:string;author:string;active:number}>();
+      const total=await env.DB.prepare("SELECT COUNT(*) n FROM book_quotes").first<{n:number}>();
+      const lines=rows.results.map(x=>`• ${escapeHtml(x.book_title)} — ${escapeHtml(x.author)} | ${x.active?"نشط":"متوقف"} | <code>${x.id}</code>`);
+      await send(env,chatId,`<b>مكتبة الاقتباسات المرخّصة</b>\nالإجمالي: ${total?.n||0}\n\n${lines.join("\n")||"لا توجد اقتباسات بعد."}\n\n/quote off ID — إيقاف\n/quote on ID — تفعيل`);return;
+    }
+    if(action==="on"||action==="off"){
+      const quoteId=rest.join(" ").trim();
+      if(!quoteId){await send(env,chatId,"اكتب رقم سجل الاقتباس.");return;}
+      const result=await env.DB.prepare("UPDATE book_quotes SET active=? WHERE id=?").bind(action==="on"?1:0,quoteId).run();
+      await send(env,chatId,result.meta.changes?"تم تحديث حالة الاقتباس.":"لم أجد هذا السجل.");return;
+    }
+    await send(env,chatId,"أوامر مكتبة الاقتباسات:\n/quote add — إضافة اقتباس مرخّص\n/quote list — عرض المكتبة\n/quote on ID أو /quote off ID — إدارة النشر");return;
   }
   if(command==="/story"){
     if(!isAdmin(env,userId)){await send(env,chatId,"هذا الأمر مخصص للمالك.");return;}
