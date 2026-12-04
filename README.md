@@ -23,10 +23,9 @@
 1. أنشئ D1 باسم `fasl-db`.
 2. انسخ `database_id` الحقيقي إلى `wrangler.toml` بدل `REPLACE_WITH_D1_DATABASE_ID`.
 3. نفّذ `npm install`.
-4. نفّذ `npx wrangler d1 execute fasl-db --remote --file=./schema.sql`.
-5. عند تحديث قاعدة موجودة، نفّذ ترحيل دفتر الأدلة: `npx wrangler d1 execute fasl-db --remote --file=./migrations/0002_session_clues.sql`.
-6. نفّذ ترحيل الاستجوابات: `npx wrangler d1 execute fasl-db --remote --file=./migrations/0003_session_interrogations.sql`.
-5. أضف الأسرار:
+4. لقاعدة جديدة، نفّذ `npx wrangler d1 execute fasl-db --remote --file=./schema.sql` لإنشاء المخطط الأساسي الكامل.
+5. طبّق جميع الترحيلات المعلقة: `npx wrangler d1 migrations apply fasl-db --remote` (تشمل ترحيلات الأدلة والاستجواب والتصويت الفوري وجلسات التحدي وجدولة الحكم). سير عمل النشر يطبقها تلقائيًا قبل نشر Worker.
+6. أضف الأسرار:
    - `npx wrangler secret put BOT_TOKEN`
    - `npx wrangler secret put WEBHOOK_SECRET` (قيمة عشوائية طويلة، أحرف وأرقام وشرطة فقط)
    - `npx wrangler secret put ADMIN_IDS` (رقم Telegram ID للمالك؛ يمكن إضافة أكثر من ID بفواصل)
