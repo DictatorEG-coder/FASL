@@ -1,3 +1,5 @@
+import { EXTRA_QUIZ_QUESTIONS } from "./quiz-extra";
+
 export interface QuizQuestion {
   id: string;
   difficulty: "سهل" | "متوسط" | "صعب" | "صعب جدًا" | "خبير";
@@ -8,8 +10,6 @@ export interface QuizQuestion {
   sourceTitle: string;
   sourceUrl: string;
 }
-
-import { EXTRA_QUIZ_QUESTIONS } from "./quiz-extra";
 
 const BASE_QUIZ_QUESTIONS: QuizQuestion[] = [
   {id:"earth-moons",difficulty:"سهل",prompt:"كم قمرًا طبيعيًا يدور حول الأرض؟",options:["قمر واحد","قمران","ثلاثة أقمار","لا يوجد"],correctIndex:0,explanation:"للأرض قمر طبيعي واحد، وهو القمر الذي نراه في سماء الليل.",sourceTitle:"NASA — Moon Facts",sourceUrl:"https://science.nasa.gov/moon/facts/"},
