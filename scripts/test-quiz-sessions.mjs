@@ -5,6 +5,18 @@ import { DatabaseSync } from "node:sqlite";
 const migration = await readFile(new URL("../migrations/0005_quiz_sessions.sql", import.meta.url), "utf8");
 const quoteMigration = await readFile(new URL("../migrations/0007_licensed_book_quotes.sql", import.meta.url), "utf8");
 const db = new DatabaseSync(":memory:");
+// Reproduce the idempotent runtime guard used before processing every webhook update.
+db.exec(`CREATE TABLE IF NOT EXISTS quiz_sessions (
+  session_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  question_index INTEGER NOT NULL DEFAULT 0 CHECK(question_index BETWEEN 0 AND 15),
+  question_order_json TEXT NOT NULL, answers_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL CHECK(status IN ('active','completed','abandoned')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT
+)`);
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_one_active_per_player ON quiz_sessions(chat_id,user_id) WHERE status='active'");
+db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user ON quiz_sessions(user_id,created_at)");
+// The migration must remain safe when the runtime guard already created the table.
 db.exec(migration);
 db.exec(quoteMigration);
 const insert = db.prepare("INSERT INTO quiz_sessions(session_id,chat_id,user_id,question_index,question_order_json,answers_json,status) VALUES(?,?,?,0,?,'[]','active')");

@@ -24,12 +24,16 @@ const stories = moduleBox.exports.STORIES;
 if (!Array.isArray(stories) || stories.length === 0) {
   throw new Error("Story library is empty or could not be loaded.");
 }
+if (stories.length < 12) {
+  throw new Error(`Expected at least 12 published stories, found ${stories.length}: ${stories.map((story) => story.id).join(", ")}.`);
+}
 
 const errors = [];
 const storyIds = new Set();
 
 for (const story of stories) {
   if (!story.category) errors.push(`${story.id}: missing story category`);
+  if (story.minutes < 12 || story.minutes > 20) errors.push(`${story.id}: estimated duration must be between 12 and 20 minutes`);
   if (storyIds.has(story.id)) errors.push(`Duplicate story id: ${story.id}`);
   storyIds.add(story.id);
 
