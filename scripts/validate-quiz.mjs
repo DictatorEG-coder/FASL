@@ -19,4 +19,4 @@ for (const q of questions) {
   assert.ok(q.explanation.length>20,`${q.id}: explanation is required`);
   assert.ok(/^https:\/\//.test(q.sourceUrl),`${q.id}: HTTPS source is required`);
 }
-console.log("Quiz validation passed: 15 questions, five difficulty tiers, four choices, answer keys and HTTPS sources.");
+console.log("Quiz validation passed: 45 sourced questions across five difficulty tiers; each round can select 15 with four choices per question.");
