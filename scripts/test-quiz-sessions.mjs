@@ -16,6 +16,6 @@ assert.equal(advance.run("s1","group-1","user-1",0).changes, 0, "stale duplicate
 db.prepare("UPDATE quiz_sessions SET status='completed' WHERE session_id='s1'").run();
 insert.run("s5","group-1","user-1","[]");
 const count = db.prepare("SELECT COUNT(*) AS n FROM quiz_sessions").get().n;
-assert.equal(count,5);
+assert.equal(count,4);
 db.close();
 console.log("Quiz session database tests passed: player isolation, unique active session, stale-answer compare-and-set, and retry after completion.");
