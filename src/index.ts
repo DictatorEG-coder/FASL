@@ -1,6 +1,7 @@
 import { STORIES, type Story, type Scene } from "./stories";
 import { TESTS, findTest, scoreTest, careerDepartments } from "./tests";
 import { createStoryState, applyEffects, stateSummary, buildStoryReview, availableByState, type StoryState } from "./story-engine";
+import { QUIZ_QUESTIONS } from "./quiz";
 
 interface Env {
   DB: D1Database;
@@ -16,6 +17,7 @@ type TgMessage = { message_id:number; chat:{id:number;type:string;title?:string}
 type TgUpdate = { update_id:number; message?:TgMessage; callback_query?:{id:string;from:{id:number;first_name?:string;username?:string};message?:TgMessage;data?:string}; poll?:{id:string;is_closed:boolean;options:{text:string;voter_count:number}[]}; my_chat_member?:unknown };
 type Session = {session_id:string;chat_id:string;user_id:string;story_id:string;scene_id:string;status:string;mode:"private"|"group";poll_id:string|null;poll_message_id?:number|null;pending_poll_scene:string|null;poll_due_at:number|null};
 type TestSession = { testId:string; chatId:string; userId:string; questionIndex:number; answers:number[] };
+type QuizSession = {session_id:string;chat_id:string;user_id:string;question_index:number;question_order_json:string;answers_json:string;status:"active"|"completed"|"abandoned"};
 const json = (v:unknown,status=200)=>new Response(JSON.stringify(v),{status,headers:{"content-type":"application/json; charset=utf-8"}});
 const now = ()=>Math.floor(Date.now()/1000);
 const id = ()=>crypto.randomUUID();
@@ -102,6 +104,53 @@ async function recordUser(env:Env,m:TgMessage){
   await env.DB.prepare("INSERT INTO chats(chat_id,chat_type,title) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title,last_seen_at=CURRENT_TIMESTAMP").bind(String(m.chat.id),m.chat.type,m.chat.title||null).run();
 }
 const STORY_CATEGORY_LABELS:Record<string,string>={investigation:"🕵️ التحقيق في القضايا",horror_mystery:"👁️ الرعب والغموض",mystery:"🧩 الغموض والتشويق",adventure:"🧭 المغامرات والاستكشاف",survival:"🏕️ النجاة والكوارث",historical:"📜 القصص الواقعية والتاريخية",literary:"📚 الأدب والروايات",science_fiction:"🚀 الخيال العلمي والدراما"};
+
+function shuffleQuizTier(values:number[]){const result=[...values];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j]!,result[i]!];}return result;}
+function createQuizOrder(){return [0,1,2,3,4].flatMap(tier=>shuffleQuizTier(Array.from({length:3},(_,i)=>tier*3+i)));}
+async function showQuizMenu(env:Env,chatId:string){
+  await send(env,chatId,"<b>🏁 تحدّي فَصْل — 15 سؤالًا</b>\n\nاختبر معلوماتك في جولة تتدرج من السهل إلى مستوى الخبير. لكل سؤال أربعة اختيارات، وبعد إجابتك يظهر التصحيح والتفسير والمصدر.\n\nيمكنك اللعب هنا أو في الخاص. في المجموعة تكون لكل عضو جلسة مستقلة، ولا يستطيع أحد الإجابة بدلًا منه.",{inline_keyboard:[[{text:"🚀 ابدأ التحدي",callback_data:"quiz:start"}]]});
+}
+async function renderQuizQuestion(env:Env,session:QuizSession){
+  const order=parse<number[]>(session.question_order_json),questionIndex=session.question_index;
+  const question=QUIZ_QUESTIONS[order[questionIndex]??-1];if(!question)return;
+  const keyboard=question.options.map((option,index)=>[{text:option,callback_data:`quiz:answer:${session.session_id}:${questionIndex}:${index}`}]);
+  await send(env,session.chat_id,`<b>🏁 تحدي فَصْل</b> · السؤال ${questionIndex+1}/15\nالمستوى: <b>${question.difficulty}</b>\n\n${escapeHtml(question.prompt)}`,{inline_keyboard:keyboard});
+}
+async function startQuiz(env:Env,chatId:string,userId:string){
+  let session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE chat_id=? AND user_id=? AND status='active'").bind(chatId,userId).first<QuizSession>();
+  if(!session){
+    const sessionId=id(),order=createQuizOrder();
+    await env.DB.prepare("INSERT OR IGNORE INTO quiz_sessions(session_id,chat_id,user_id,question_index,question_order_json,answers_json,status) VALUES(?,?,?,0,?,'[]','active')").bind(sessionId,chatId,userId,JSON.stringify(order)).run();
+    session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE chat_id=? AND user_id=? AND status='active'").bind(chatId,userId).first<QuizSession>();
+  }
+  if(!session){await send(env,chatId,"تعذر بدء التحدي الآن. حاول مرة أخرى.");return;}
+  if(session.question_index===0&&session.answers_json==="[]")await send(env,chatId,"بدأت الجولة! ركّز جيدًا؛ فالصعوبة ترتفع كل ثلاثة أسئلة.");
+  await renderQuizQuestion(env,session);
+}
+async function answerQuiz(env:Env,chatId:string,userId:string,sessionId:string,indexText:string,optionText:string){
+  const session=await env.DB.prepare("SELECT * FROM quiz_sessions WHERE session_id=?").bind(sessionId).first<QuizSession>();
+  const questionIndex=Number(indexText),optionIndex=Number(optionText);
+  if(!session||session.chat_id!==chatId||session.user_id!==userId){await send(env,chatId,"هذا التحدي لا يخص حسابك.");return;}
+  if(session.status!=="active"||questionIndex!==session.question_index){await send(env,chatId,"تم تسجيل إجابة هذا السؤال بالفعل أو أن الزر لم يعد صالحًا.");return;}
+  const order=parse<number[]>(session.question_order_json),question=QUIZ_QUESTIONS[order[questionIndex]??-1];
+  if(!question||!Number.isInteger(optionIndex)||optionIndex<0||optionIndex>=question.options.length){await send(env,chatId,"اختيار غير صالح.");return;}
+  const answers=parse<number[]>(session.answers_json);answers.push(optionIndex);
+  const nextIndex=questionIndex+1,finished=nextIndex===15;
+  const update=await env.DB.prepare("UPDATE quiz_sessions SET answers_json=?,question_index=?,status=?,updated_at=CURRENT_TIMESTAMP,finished_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE finished_at END WHERE session_id=? AND chat_id=? AND user_id=? AND status='active' AND question_index=?").bind(JSON.stringify(answers),nextIndex,finished?"completed":"active",finished?1:0,sessionId,chatId,userId,questionIndex).run();
+  if(!update.meta.changes){await send(env,chatId,"وصلت إجابة أخرى أولًا؛ لم نحتسب ضغطتك المكررة.");return;}
+  const correct=optionIndex===question.correctIndex;
+  const source=`\n\nالمصدر: <a href="${escapeHtml(question.sourceUrl)}">${escapeHtml(question.sourceTitle)}</a>`;
+  await send(env,chatId,(correct?"<b>✅ إجابة صحيحة!</b>":"<b>❌ ليست الإجابة الصحيحة.</b>")+\`\nالإجابة الصحيحة: <b>${escapeHtml(question.options[question.correctIndex])}</b>\n\n${escapeHtml(question.explanation)}\`+source);
+  if(!finished){
+    const updated={...session,question_index:nextIndex,answers_json:JSON.stringify(answers)};
+    await renderQuizQuestion(env,updated);return;
+  }
+  const correctCount=answers.reduce((score,answer,i)=>score+(answer===QUIZ_QUESTIONS[order[i]]!.correctIndex?1:0),0);
+  const passed=correctCount>=12;
+  const message=passed?"🏆 <b>أحسنت! اجتزت التحدي.</b>":"انتهت الجولة. لم تصل إلى درجة الاجتياز هذه المرة، والمحاولة القادمة بانتظارك.";
+  await send(env,chatId,`<b>النتيجة النهائية</b>\n\n${message}\nدرجتك: <b>${correctCount} من 15</b>\nحد الاجتياز: 12 من 15\n\n${correctCount===15?"علامة كاملة! مستوى خبير فعلًا.":passed?"أداء رائع؛ واصل توسيع معرفتك.":"راجع الشروحات والمصادر ثم جرّب من جديد."}`,{inline_keyboard:[[{text:"🔁 أعد المحاولة",callback_data:"quiz:start"}],[{text:"📚 قائمة التحدي",callback_data:"quiz:menu"}]]});
+}
+
 async function showTestsMenu(env:Env,chatId:string){
   const keyboard=TESTS.map(test=>[{text:test.title,callback_data:"test:start:"+test.id}]);
   keyboard.push([{text:"↩️ العودة إلى مكتبة القصص",callback_data:"cat:menu"}]);
@@ -247,10 +296,11 @@ async function onMessage(env:Env,m:TgMessage){
   const chatId=String(m.chat.id),userId=String(m.from?.id||"");
   const text=(m.text||"").trim();
   const command=(text.split(/\s+/,1)[0]||"").split("@")[0];
-  if(command==="/start"){await send(env,chatId,"أهلًا بك في <b>فَصْل</b> — قصص تفاعلية واختبارات تفكير وشخصية ومسار مهني.\n\n/stories — مكتبة القصص\n/tests — الاختبارات\n/help — المساعدة.");return;}
-  if(command==="/help"){await send(env,chatId,"/stories — أقسام مكتبة القصص\n/tests — اختبارات الشخصية والتفكير والعمل\n/stop — إنهاء الجلسة الحالية\n/admin — لوحة المالك (للمالك فقط)\n\nالاختبارات الشخصية والمهنية تعمل في الخاص لحماية إجاباتك.");return;}
+  if(command==="/start"){await send(env,chatId,"أهلًا بك في <b>فَصْل</b> — قصص تفاعلية واختبارات تفكير وشخصية ومسار مهني.\n\n/stories — مكتبة القصص\n/tests — الاختبارات\n/quiz — تحدي المعلومات العامة\n/help — المساعدة.");return;}
+  if(command==="/help"){await send(env,chatId,"/stories — أقسام مكتبة القصص\n/tests — اختبارات الشخصية والتفكير والعمل\n/quiz — تحدي المعلومات العامة\n/stop — إنهاء الجلسة الحالية\n/admin — لوحة المالك (للمالك فقط)\n\nالاختبارات الشخصية والمهنية تعمل في الخاص لحماية إجاباتك.");return;}
   if(command==="/stories"){await listStories(env,chatId);return;}
   if(command==="/tests"){await showTestsMenu(env,chatId);return;}
+  if(command==="/quiz"){await showQuizMenu(env,chatId);return;}
   if(command==="/stop"){const s=await getSession(env.DB,chatId);if(s){await closePollIfOpen(env,s);await env.DB.prepare("UPDATE sessions SET status='stopped',poll_id=NULL,pending_poll_scene=NULL,poll_due_at=NULL WHERE session_id=?").bind(s.session_id).run();await send(env,chatId,"أُوقفت الجلسة. يمكنك بدء قصة جديدة عبر /stories.");}else await send(env,chatId,"لا توجد جلسة نشطة.");return;}
   if(command==="/broadcast"){
     if(!isAdmin(env,userId)){await send(env,chatId,"هذا الأمر مخصص للمالك.");return;}
@@ -279,6 +329,9 @@ async function onCallback(env:Env,q:NonNullable<TgUpdate["callback_query"]>){
   await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
   const data=q.data||"",chatId=String(q.message?.chat.id||q.from.id),userId=String(q.from.id);
   if(data==="tests:menu"){await showTestsMenu(env,chatId);return;}
+  if(data==="quiz:menu"){await showQuizMenu(env,chatId);return;}
+  if(data==="quiz:start"){await startQuiz(env,chatId,userId);return;}
+  if(data.startsWith("quiz:answer:")){const [, , sessionId,indexText,optionText]=data.split(":");await answerQuiz(env,chatId,userId,sessionId||"",indexText||"",optionText||"");return;}
   if(data.startsWith("test:start:")){
     if(q.message?.chat.type!=="private"){await send(env,chatId,"افتح محادثة فَصْل الخاصة لإجراء الاختبار؛ إجاباتك ونتيجتك شخصية.");return;}
     const testId=data.slice("test:start:".length),test=findTest(testId);if(!test)return;
