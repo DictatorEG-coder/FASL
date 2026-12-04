@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+
+const migration = await readFile(new URL("../migrations/0005_quiz_sessions.sql", import.meta.url), "utf8");
+const db = new DatabaseSync(":memory:");
+db.exec(migration);
+const insert = db.prepare("INSERT INTO quiz_sessions(session_id,chat_id,user_id,question_index,question_order_json,answers_json,status) VALUES(?,?,?,0,?,'[]','active')");
+insert.run("s1","group-1","user-1",JSON.stringify(Array.from({length:15},(_,i)=>i)));
+assert.throws(() => insert.run("s2","group-1","user-1","[]"), /UNIQUE constraint failed/, "one active session per player/chat must be enforced");
+insert.run("s3","group-1","user-2","[]");
+insert.run("s4","private-1","user-1","[]");
+const advance = db.prepare("UPDATE quiz_sessions SET question_index=1,answers_json='[2]' WHERE session_id=? AND chat_id=? AND user_id=? AND status='active' AND question_index=?");
+assert.equal(advance.run("s1","group-1","user-1",0).changes, 1, "first answer should advance the session");
+assert.equal(advance.run("s1","group-1","user-1",0).changes, 0, "stale duplicate answer must not advance twice");
+db.prepare("UPDATE quiz_sessions SET status='completed' WHERE session_id='s1'").run();
+insert.run("s5","group-1","user-1","[]");
+const count = db.prepare("SELECT COUNT(*) AS n FROM quiz_sessions").get().n;
+assert.equal(count,5);
+db.close();
+console.log("Quiz session database tests passed: player isolation, unique active session, stale-answer compare-and-set, and retry after completion.");
