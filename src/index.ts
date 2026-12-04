@@ -134,7 +134,13 @@ async function storyById(db:D1Database,storyId:string):Promise<Story|null>{
   return STORIES.find(s=>s.id===storyId)||null;
 }
 const RETIRED_STORY_IDS=["the-empty-ship","the-breathing-room","tomorrows-letter","city-without-shadows","the-locked-room","seventy-two-hours","the-vanished-expedition"];
+async function ensureQuizSchema(db:D1Database){
+  await db.prepare("CREATE TABLE IF NOT EXISTS quiz_sessions (session_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, user_id TEXT NOT NULL, question_index INTEGER NOT NULL DEFAULT 0 CHECK(question_index BETWEEN 0 AND 15), question_order_json TEXT NOT NULL, answers_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL CHECK(status IN ('active','completed','abandoned')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT)").run();
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_one_active_per_player ON quiz_sessions(chat_id,user_id) WHERE status='active'").run();
+  await db.prepare("CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user ON quiz_sessions(user_id,created_at)").run();
+}
 async function ensureSeed(db:D1Database){
+  await ensureQuizSchema(db);
   for(const s of STORIES) await db.prepare("INSERT INTO stories(story_id,title,description,genre,estimated_minutes,content_json) VALUES(?,?,?,?,?,?) ON CONFLICT(story_id) DO UPDATE SET title=excluded.title,description=excluded.description,genre=excluded.genre,estimated_minutes=excluded.estimated_minutes,content_json=excluded.content_json WHERE stories.title!=excluded.title OR stories.description!=excluded.description OR stories.genre!=excluded.genre OR stories.estimated_minutes!=excluded.estimated_minutes OR stories.content_json!=excluded.content_json").bind(s.id,s.title,s.description,s.genre,s.minutes,JSON.stringify(s)).run();
   for(const retiredId of RETIRED_STORY_IDS)await db.prepare("UPDATE stories SET active=0 WHERE story_id=? AND active!=0").bind(retiredId).run();
 }
@@ -490,13 +496,13 @@ async function onMessage(env:Env,m:TgMessage){
   const s=await getSession(env.DB,chatId);if(s&&s.mode==="private") await send(env,chatId,"اختر أحد الأزرار أسفل المشهد حتى يستمر السرد.");
 }
 async function onCallback(env:Env,q:NonNullable<TgUpdate["callback_query"]>){
-  await tg(env,"answerCallbackQuery",{callback_query_id:q.id});
+  try{await tg(env,"answerCallbackQuery",{callback_query_id:q.id});}catch(e){console.error("callback acknowledgement failed",e);}
   const data=q.data||"",chatId=String(q.message?.chat.id||q.from.id),userId=String(q.from.id);
   if(data==="menu:main"){await showMainMenu(env,chatId);return;}
   if(data==="daily:quote"){await sendManualQuote(env,chatId,userId);return;}
   if(data==="tests:menu"){await showTestsMenu(env,chatId);return;}
   if(data==="quiz:menu"){await showQuizMenu(env,chatId);return;}
-  if(data==="quiz:start"){await startQuiz(env,chatId,userId);return;}
+  if(data==="quiz:start"){try{await startQuiz(env,chatId,userId);}catch(e){console.error("quiz start failed",e);try{await send(env,chatId,"تعذر بدء التحدي بسبب عطل مؤقت. لم نفقد أي إجابة؛ حاول الضغط على ابدأ التحدي مرة أخرى بعد قليل.");}catch(sendError){console.error("quiz start error reply failed",sendError);}}return;}
   if(data.startsWith("quiz:answer:")){const [, , sessionId,indexText,optionText]=data.split(":");await answerQuiz(env,chatId,userId,sessionId||"",indexText||"",optionText||"");return;}
   if(data.startsWith("test:start:")){
     if(q.message?.chat.type!=="private"){await send(env,chatId,"افتح محادثة فَصْل الخاصة لإجراء الاختبار؛ إجاباتك ونتيجتك شخصية.");return;}
