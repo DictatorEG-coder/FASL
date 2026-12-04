@@ -116,3 +116,11 @@ CREATE TABLE IF NOT EXISTS quiz_sessions (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_one_active_per_player
 ON quiz_sessions(chat_id,user_id) WHERE status='active';
 CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user ON quiz_sessions(user_id,created_at);
+
+CREATE TABLE IF NOT EXISTS daily_quote_deliveries (
+  slot_key TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  delivered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(slot_key,chat_id)
+);
+CREATE INDEX IF NOT EXISTS idx_daily_quote_deliveries_date ON daily_quote_deliveries(delivered_at);
