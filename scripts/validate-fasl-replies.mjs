@@ -15,7 +15,7 @@ assert.ok(replies.every((reply) => reply.trim().length >= 12), "Every reply must
 assert.ok(replies.includes("أنت تنير مثل الشمس، وما أجمل غروبك!"), "Missing user-requested sunlight reply");
 assert.ok(replies.includes("دائمًا كانت الحكمة تلاحقك، لكنك كنت أسرع منها."), "Missing user-requested wisdom reply");
 assert.ok(replies.some((reply) => reply.includes("كثرة الإلحاح")), "Missing insistence-themed reply");
-assert.match(index, /m\.chat\.type!==\"private\"&&\/\^فصل\[؟?!\.,،…\]\*\$\/u\.test\(text\)/, "The standalone group trigger must remain intact");
+assert.ok(index.includes('m.chat.type!=="private"&&/^فصل[؟?!.,،…]*$/u.test(text)'), "The standalone group trigger must remain intact");
 assert.match(index, /UPDATE settings SET value=\? WHERE key=\? AND value=\?/, "Previous reply must be updated with an atomic compare-and-set");
 
 console.log(`FASL reply validation passed: ${replies.length} unique replies; trigger and anti-repeat guards preserved.`);
