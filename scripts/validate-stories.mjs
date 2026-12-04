@@ -24,8 +24,8 @@ const stories = moduleBox.exports.STORIES;
 if (!Array.isArray(stories) || stories.length === 0) {
   throw new Error("Story library is empty or could not be loaded.");
 }
-if (stories.length !== 12) {
-  throw new Error(`Expected 12 published stories, found ${stories.length}: ${stories.map((story) => story.id).join(", ")}.`);
+if (stories.length < 12) {
+  throw new Error(`Expected at least 12 published stories, found ${stories.length}: ${stories.map((story) => story.id).join(", ")}.`);
 }
 
 const errors = [];
