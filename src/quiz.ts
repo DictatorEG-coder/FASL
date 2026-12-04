@@ -9,7 +9,9 @@ export interface QuizQuestion {
   sourceUrl: string;
 }
 
-export const QUIZ_QUESTIONS: QuizQuestion[] = [
+import { EXTRA_QUIZ_QUESTIONS } from "./quiz-extra";
+
+const BASE_QUIZ_QUESTIONS: QuizQuestion[] = [
   {id:"earth-moons",difficulty:"سهل",prompt:"كم قمرًا طبيعيًا يدور حول الأرض؟",options:["قمر واحد","قمران","ثلاثة أقمار","لا يوجد"],correctIndex:0,explanation:"للأرض قمر طبيعي واحد، وهو القمر الذي نراه في سماء الليل.",sourceTitle:"NASA — Moon Facts",sourceUrl:"https://science.nasa.gov/moon/facts/"},
   {id:"solar-planets",difficulty:"سهل",prompt:"كم عدد الكواكب المعترف بها في مجموعتنا الشمسية؟",options:["سبعة","ثمانية","تسعة","عشرة"],correctIndex:1,explanation:"تضم المجموعة الشمسية ثمانية كواكب؛ أما بلوتو فيُصنّف كوكبًا قزمًا.",sourceTitle:"NASA — Solar System Facts",sourceUrl:"https://science.nasa.gov/solar-system/solar-system-facts/"},
   {id:"earth-year",difficulty:"سهل",prompt:"كم يستغرق دوران الأرض حول الشمس تقريبًا؟",options:["30 يومًا","180 يومًا","365.25 يومًا","400 يوم"],correctIndex:2,explanation:"تستغرق الأرض نحو 365.25 يومًا لإكمال دورة حول الشمس، ولذلك نضيف يومًا في السنة الكبيسة.",sourceTitle:"NASA — Facts About Earth",sourceUrl:"https://science.nasa.gov/earth/facts/"},
@@ -58,3 +60,5 @@ export const QUIZ_QUESTIONS: QuizQuestion[] = [
   {id:"gutenberg-first-book-caveat",difficulty:"خبير",prompt:"ما الصياغة التاريخية الأدق لوصف إنجيل غوتنبرغ؟",options:["أول كتاب مطبوع في تاريخ البشرية","أول كتاب مطبوع في أوروبا بالحروف المعدنية المتحركة","أول كتاب مكتوب باللغة الألمانية","أول كتاب استخدم الطباعة الرقمية"],correctIndex:1,explanation:"تؤكد مكتبة الكونغرس أن من غير الدقيق وصفه بأنه أول كتاب مطبوع عالميًا؛ فقد استُخدمت الحروف المتحركة في كوريا قبل ذلك، لكن إنجيل غوتنبرغ كان علامة كبرى في الطباعة الأوروبية.",sourceTitle:"Library of Congress — The Gutenberg Bible: Interactive",sourceUrl:"https://www.loc.gov/exhibits/bibles/interactives/gutenberg/index.html"},
 
 ];
+
+export const QUIZ_QUESTIONS: QuizQuestion[] = [...BASE_QUIZ_QUESTIONS, ...EXTRA_QUIZ_QUESTIONS];
