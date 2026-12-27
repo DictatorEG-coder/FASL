@@ -255,7 +255,7 @@ async function publishDailyQuote(env:Env){
   const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(date,channelId).run();
   if(claim.meta.changes){
     try{
-      await send(env,channelId,escapeHtml(selected.quote_text)+"\\n\\n<i>"+escapeHtml(selected.attribution)+"</i>");
+      await send(env,channelId,escapeHtml(selected.quote_text)+"\n\n<i>"+escapeHtml(selected.attribution)+"</i>");
     }catch(error){
       console.error("daily quote channel delivery failed",channelId,error);
       await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(date,channelId).run();
