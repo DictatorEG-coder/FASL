@@ -9,9 +9,19 @@ assert.ok(quotes.length>=190,`Expected at least 190 signed quotes, got ${quotes.
 assert.equal(new Set(quotes).size,quotes.length,"Signed quote library must not contain duplicates");
 assert.ok(quotes.every(q=>q.trim().length>=20),"Quotes must be substantive, not empty or trivial");
 for(const required of [
+  "أصبحنا نعتذر عن حزننا، وكأننا نحن من أفسدنا مزاج العالم.",
+  "أصبحنا نشتري لأنفسنا الأشياء التي حُرمنا منها صغارًا، لكننا لم نعد نملك أعمارًا صغيرة لنفرح بها."
+]) assert.ok(quotes.includes(required),`Missing signed selection: ${required}`);
+
+const userSource=readFileSync("src/daily-content.ts","utf8");
+const userMatch=userSource.match(/export const USER_QUOTES = \\[([\\s\\S]*?)\\] as const;/);
+assert.ok(userMatch,"USER_QUOTES must exist separately");
+const userQuotes=[...userMatch[1].matchAll(/^\\s*"((?:[^"\\\\]|\\\\.)*)",?\\s*$/gm)].map(x=>x[1]);
+for(const required of [
+  "قل للرياح تفعل ما تشاء، فما عادت سفينتنا تخشى الغرق.",
   "انطفأ شيء في أرواحنا يوم أدركنا أن بائعة الكبريت لم تكن نائمة، بل ماتت من البرد وحيدة.",
   "أصبحنا كأقلام الرصاص؛ كلما انكسرنا، أعادوا بَرْيَنا ليواصلوا الكتابة بنا، من حيث انكسرنا."
-]) assert.ok(quotes.includes(required),`Missing approved quote: ${required}`);
+]) assert.ok(userQuotes.includes(required),`Missing user-authored quote: ${required}`);
 
 const index=readFileSync("src/index.ts","utf8");
 assert.match(index,/import \{ DICTATOR_SIGNATURE_QUOTES \} from "\.\/dictator-quotes";/);
