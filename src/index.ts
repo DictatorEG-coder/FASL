@@ -2,7 +2,7 @@ import { STORIES, type Story, type Scene } from "./stories";
 import { TESTS, findTest, scoreTest, careerDepartments } from "./tests";
 import { createStoryState, applyEffects, stateSummary, buildStoryReview, availableByState, type StoryState } from "./story-engine";
 import { QUIZ_QUESTIONS } from "./quiz";
-import { DAILY_QUOTES, USER_QUOTES, DICTATOR_STYLE_QUOTES, FASL_REPLIES } from "./daily-content";
+import { DAILY_QUOTES, FASL_REPLIES } from "./daily-content";
 import { DICTATOR_SIGNATURE_QUOTES } from "./dictator-quotes";
 
 interface Env {
