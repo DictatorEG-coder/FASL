@@ -222,48 +222,19 @@ async function nextFaslReply(env:Env,chatId:string){
 async function publishDailyQuote(env:Env){
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
   const part=(type:string)=>parts.find(x=>x.type===type)?.value||"";
-  const year=Number(part("year")),month=Number(part("month")),day=Number(part("day")),hour=Number(part("hour")),minute=Number(part("minute"));
-  if(![15,23].includes(hour)||minute>4)return;
+  const hour=Number(part("hour")),minute=Number(part("minute"));
+  // Publish exactly one signed quote per Cairo calendar day.
+  if(hour!==15||minute>4)return;
   const date=`${part("year")}-${part("month")}-${part("day")}`;
-  const dayOfYear=Math.floor((Date.UTC(year,month-1,day)-Date.UTC(year,0,0))/86400000);
-  const slotNumber=dayOfYear*2+(hour===23?1:0);
-  const slotType=slotNumber%5;
-  const useUserQuote=slotType===0;
-  const useStyleQuote=slotType===1;
-  const useSignatureQuote=slotType===2;
-  const quoteIndex=Math.floor(slotNumber/5);
-  const fallback=useUserQuote
-    ? USER_QUOTES[quoteIndex%USER_QUOTES.length]
-    : useStyleQuote
-      ? DICTATOR_STYLE_QUOTES[quoteIndex%DICTATOR_STYLE_QUOTES.length]
-      : useSignatureQuote
-        ? DICTATOR_SIGNATURE_QUOTES[quoteIndex%DICTATOR_SIGNATURE_QUOTES.length]
-        : DAILY_QUOTES[quoteIndex%DAILY_QUOTES.length];
-  const slotKey=date+":"+hour;
-  let quoteText:string=fallback, attribution:string=useUserQuote
-    ? "<i>من كتابات Dictator_EG</i>"
-    : useStyleQuote
-      ? "<i>صياغة جديدة مستلهمة من أسلوب Dictator_EG</i>"
-      : useSignatureQuote
-        ? "<i>— الديكتاتور 🥀</i>"
-        : "<i>نص أصلي من كتابة فَصْل</i>";
-  if(slotType>=3){
-    try{
-      const selected=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_slots(slot_key,quote_id) SELECT ?,id FROM book_quotes WHERE active=1 ORDER BY COALESCE(last_sent_at,'') ASC, RANDOM() LIMIT 1").bind(slotKey).run();
-      const slot=await env.DB.prepare("SELECT q.id,q.quote_text,q.book_title,q.author FROM daily_quote_slots s JOIN book_quotes q ON q.id=s.quote_id WHERE s.slot_key=? AND q.active=1").bind(slotKey).first<{id:string;quote_text:string;book_title:string;author:string}>();
-      if(slot){
-        quoteText=slot.quote_text;
-        attribution=`<i>«${escapeHtml(slot.book_title)}» — ${escapeHtml(slot.author)}</i>`;
-        if(selected.meta.changes)await env.DB.prepare("UPDATE book_quotes SET last_sent_at=CURRENT_TIMESTAMP WHERE id=?").bind(slot.id).run();
-      }
-    }catch(error){console.error("licensed quote selection failed; using original fallback",error);}
-  }
+  const dayNumber=Math.floor(Date.UTC(Number(part("year")),Number(part("month"))-1,Number(part("day")))/86400000);
+  const quote=DICTATOR_SIGNATURE_QUOTES[dayNumber%DICTATOR_SIGNATURE_QUOTES.length]!;
+  const slotKey=date;
   const chats=await env.DB.prepare("SELECT chat_id FROM chats").all<{chat_id:string}>();
   for(const chat of chats.results){
     const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(slotKey,chat.chat_id).run();
     if(!claim.meta.changes)continue;
     try{
-      await send(env,chat.chat_id,"<b>✦ اقتباس اليوم من مكتبة فَصْل ✦</b>\n\n"+escapeHtml(quoteText)+"\n\n"+attribution);
+      await send(env,chat.chat_id,"<b>✦ اقتباس اليوم ✦</b>\\n\\n"+escapeHtml(quote)+"\\n\\n<i>— الديكتاتور 🥀</i>");
     }catch(error){
       console.error("daily quote delivery failed",chat.chat_id,error);
       await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(slotKey,chat.chat_id).run();
