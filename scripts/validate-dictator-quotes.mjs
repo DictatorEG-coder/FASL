@@ -27,11 +27,18 @@ for(const required of [
 ]) assert.ok(userQuotes.includes(required),`Missing user-authored quote: ${required}`);
 
 const index=readFileSync("src/index.ts","utf8");
-assert.match(index,/import \{ DICTATOR_SIGNATURE_QUOTES \} from "\.\/dictator-quotes";/);
+assert.match(index,/import \\{ DAILY_QUOTES, USER_QUOTES, DICTATOR_STYLE_QUOTES, FASL_REPLIES \\} from "\\.\\/daily-content";/);
+assert.match(index,/import \\{ DICTATOR_SIGNATURE_QUOTES \\} from "\\.\\/dictator-quotes";/);
+assert.match(index,/USER_QUOTES\\.forEach/);
+assert.match(index,/DICTATOR_STYLE_QUOTES\\.forEach/);
+assert.match(index,/DAILY_QUOTES\\.forEach/);
+assert.match(index,/DICTATOR_SIGNATURE_QUOTES\\.forEach/);
+assert.match(index,/FROM book_quotes WHERE active=1/);
+assert.match(index,/FROM daily_quote_history/);
+assert.match(index,/DELETE FROM daily_quote_history/);
+assert.match(index,/daily_quote_selections WHERE date_key=\\?/);
 assert.match(index,/hour!==15\\|\\|minute>4/);
-assert.match(index,/const slotKey=date;/);
-assert.match(index,/dayNumber%DICTATOR_SIGNATURE_QUOTES\\.length/);
 assert.match(index,/— الديكتاتور 🥀/);
 assert.doesNotMatch(index,/\\[15,23\\]\\.includes\\(hour\\)/);
 assert.doesNotMatch(index,/slotNumber%5/);
-console.log(`Validated ${quotes.length} unique Dictator signature quotes and delivery wiring.`);
+console.log(`Validated ${quotes.length} unique signed quotes and full-library daily rotation wiring.`);
