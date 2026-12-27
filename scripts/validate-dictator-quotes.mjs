@@ -14,9 +14,12 @@ for(const required of [
 ]) assert.ok(quotes.includes(required),`Missing signed selection: ${required}`);
 
 const userSource=readFileSync("src/daily-content.ts","utf8");
-const userMatch=userSource.match(/export const USER_QUOTES = \\[([\\s\\S]*?)\\] as const;/);
-assert.ok(userMatch,"USER_QUOTES must exist separately");
-const userQuotes=[...userMatch[1].matchAll(/^\\s*"((?:[^"\\\\]|\\\\.)*)",?\\s*$/gm)].map(x=>x[1]);
+const userStart=userSource.indexOf("export const USER_QUOTES = [");
+assert.notEqual(userStart,-1,"USER_QUOTES must exist separately");
+const userEnd=userSource.indexOf("] as const;",userStart);
+assert.notEqual(userEnd,-1,"USER_QUOTES array must close");
+const userBlock=userSource.slice(userStart,userEnd);
+const userQuotes=[...userBlock.matchAll(/^\\s*"([^"]*)",?\\s*$/gm)].map(x=>x[1]);
 for(const required of [
   "قل للرياح تفعل ما تشاء، فما عادت سفينتنا تخشى الغرق.",
   "انطفأ شيء في أرواحنا يوم أدركنا أن بائعة الكبريت لم تكن نائمة، بل ماتت من البرد وحيدة.",
