@@ -19,7 +19,7 @@ assert.notEqual(userStart,-1,"USER_QUOTES must exist separately");
 const userEnd=userSource.indexOf("] as const;",userStart);
 assert.notEqual(userEnd,-1,"USER_QUOTES array must close");
 const userBlock=userSource.slice(userStart,userEnd);
-const userQuotes=[...userBlock.matchAll(/^\\s*"([^"]*)",?\\s*$/gm)].map(x=>x[1]);
+const userQuotes=userBlock.split("\n").map(line=>line.trim()).filter(line=>line.startsWith("\"")).map(line=>line.slice(1).replace(/\",?$/, ""));
 for(const required of [
   "قل للرياح تفعل ما تشاء، فما عادت سفينتنا تخشى الغرق.",
   "انطفأ شيء في أرواحنا يوم أدركنا أن بائعة الكبريت لم تكن نائمة، بل ماتت من البرد وحيدة.",
