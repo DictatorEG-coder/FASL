@@ -28,9 +28,10 @@ for(const required of [
 
 const index=readFileSync("src/index.ts","utf8");
 assert.match(index,/import \{ DICTATOR_SIGNATURE_QUOTES \} from "\.\/dictator-quotes";/);
-assert.match(index,/slotNumber%5/);
-assert.match(index,/slotType===2/);
+assert.match(index,/hour!==15\\|\\|minute>4/);
+assert.match(index,/const slotKey=date;/);
+assert.match(index,/dayNumber%DICTATOR_SIGNATURE_QUOTES\\.length/);
 assert.match(index,/— الديكتاتور 🥀/);
-assert.match(index,/slotType>=3/);
-assert.match(index,/DICTATOR_SIGNATURE_QUOTES\[Math\.floor\(Math\.random\(\)\*DICTATOR_SIGNATURE_QUOTES\.length\)\]/);
+assert.doesNotMatch(index,/\\[15,23\\]\\.includes\\(hour\\)/);
+assert.doesNotMatch(index,/slotNumber%5/);
 console.log(`Validated ${quotes.length} unique Dictator signature quotes and delivery wiring.`);
