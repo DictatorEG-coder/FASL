@@ -14,6 +14,7 @@ interface Env {
   POLL_DELAY_SECONDS?: string;
   POLL_DURATION_SECONDS?: string;
   FRIDAY_REMINDER_ENABLED?: string;
+  DAILY_QUOTE_CHANNEL?: string;
 }
 type TgMessage = { message_id:number; chat:{id:number;type:string;title?:string}; from?:{id:number;first_name?:string;username?:string}; text?:string };
 type TgUpdate = { update_id:number; message?:TgMessage; callback_query?:{id:string;from:{id:number;first_name?:string;username?:string};message?:TgMessage;data?:string}; poll?:{id:string;is_closed:boolean;options:{text:string;voter_count:number}[]}; my_chat_member?:unknown };
@@ -249,15 +250,15 @@ async function publishDailyQuote(env:Env){
     if(!selected)return;
   }
   await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_history(quote_key) VALUES(?)").bind(selected.quote_key).run();
-  const chats=await env.DB.prepare("SELECT chat_id FROM chats").all<{chat_id:string}>();
-  for(const chat of chats.results){
-    const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(date,chat.chat_id).run();
-    if(!claim.meta.changes)continue;
+  const channelId=(env.DAILY_QUOTE_CHANNEL||"@Dictator_channel2").trim();
+  if(!channelId){console.error("daily quote channel is not configured");return;}
+  const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(date,channelId).run();
+  if(claim.meta.changes){
     try{
-      await send(env,chat.chat_id,"<b>✦ اقتباس اليوم من مكتبة فَصْل ✦</b>\\n\\n"+escapeHtml(selected.quote_text)+"\\n\\n<i>"+escapeHtml(selected.attribution)+"</i>");
+      await send(env,channelId,escapeHtml(selected.quote_text)+"\n\n<i>"+escapeHtml(selected.attribution)+"</i>");
     }catch(error){
-      console.error("daily quote delivery failed",chat.chat_id,error);
-      await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(date,chat.chat_id).run();
+      console.error("daily quote channel delivery failed",channelId,error);
+      await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(date,channelId).run();
     }
   }
   await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE delivered_at < datetime('now','-90 days')").run();
