@@ -1,0 +1,23 @@
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const quoteSource=readFileSync("src/dictator-quotes.ts","utf8");
+const match=quoteSource.match(/export const DICTATOR_SIGNATURE_QUOTES = \[([\s\S]*?)\] as const;/);
+assert.ok(match,"DICTATOR_SIGNATURE_QUOTES must exist");
+const quotes=[...match[1].matchAll(/^\s*"((?:[^"\\]|\\.)*)",?\s*$/gm)].map(x=>x[1]);
+assert.ok(quotes.length>=80,`Expected at least 80 signed quotes, got ${quotes.length}`);
+assert.equal(new Set(quotes).size,quotes.length,"Signed quote library must not contain duplicates");
+assert.ok(quotes.every(q=>q.trim().length>=20),"Quotes must be substantive, not empty or trivial");
+for(const required of [
+  "انطفأ شيء في أرواحنا يوم أدركنا أن بائعة الكبريت لم تكن نائمة، بل ماتت من البرد وحيدة.",
+  "أصبحنا كأقلام الرصاص؛ كلما انكسرنا، أعادوا بَرْيَنا ليواصلوا الكتابة بنا، من حيث انكسرنا."
+]) assert.ok(quotes.includes(required),`Missing approved quote: ${required}`);
+
+const index=readFileSync("src/index.ts","utf8");
+assert.match(index,/import \{ DICTATOR_SIGNATURE_QUOTES \} from "\.\/dictator-quotes";/);
+assert.match(index,/slotNumber%5/);
+assert.match(index,/slotType===2/);
+assert.match(index,/— الديكتاتور 🥀/);
+assert.match(index,/slotType>=3/);
+assert.match(index,/DICTATOR_SIGNATURE_QUOTES\[Math\.floor\(Math\.random\(\)\*DICTATOR_SIGNATURE_QUOTES\.length\)\]/);
+console.log(`Validated ${quotes.length} unique Dictator signature quotes and delivery wiring.`);
