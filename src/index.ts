@@ -3,6 +3,7 @@ import { TESTS, findTest, scoreTest, careerDepartments } from "./tests";
 import { createStoryState, applyEffects, stateSummary, buildStoryReview, availableByState, type StoryState } from "./story-engine";
 import { QUIZ_QUESTIONS } from "./quiz";
 import { DAILY_QUOTES, USER_QUOTES, DICTATOR_STYLE_QUOTES, FASL_REPLIES } from "./daily-content";
+import { DICTATOR_SIGNATURE_QUOTES } from "./dictator-quotes";
 
 interface Env {
   DB: D1Database;
@@ -221,45 +222,42 @@ async function nextFaslReply(env:Env,chatId:string){
 async function publishDailyQuote(env:Env){
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Cairo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
   const part=(type:string)=>parts.find(x=>x.type===type)?.value||"";
-  const year=Number(part("year")),month=Number(part("month")),day=Number(part("day")),hour=Number(part("hour")),minute=Number(part("minute"));
-  if(![15,23].includes(hour)||minute>4)return;
+  const hour=Number(part("hour")),minute=Number(part("minute"));
+  // One shared selection per Cairo date; repeated cron invocations only retry undelivered chats.
+  if(hour!==15||minute>4)return;
   const date=`${part("year")}-${part("month")}-${part("day")}`;
-  const dayOfYear=Math.floor((Date.UTC(year,month-1,day)-Date.UTC(year,0,0))/86400000);
-  const slotNumber=dayOfYear*2+(hour===23?1:0);
-  const slotType=slotNumber%4;
-  const useUserQuote=slotType===0;
-  const useStyleQuote=slotType===1;
-  const fallback=useUserQuote
-    ? USER_QUOTES[Math.floor(slotNumber/4)%USER_QUOTES.length]
-    : useStyleQuote
-      ? DICTATOR_STYLE_QUOTES[Math.floor(slotNumber/4)%DICTATOR_STYLE_QUOTES.length]
-      : DAILY_QUOTES[Math.floor(slotNumber/2)%DAILY_QUOTES.length];
-  const slotKey=date+":"+hour;
-  let quoteText:string=fallback, attribution:string=useUserQuote
-    ? "<i>من كتابات Dictator_EG</i>"
-    : useStyleQuote
-      ? "<i>صياغة جديدة مستلهمة من أسلوب Dictator_EG</i>"
-      : "<i>نص أصلي من كتابة فَصْل</i>";
-  if(slotType>=2){
-    try{
-      const selected=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_slots(slot_key,quote_id) SELECT ?,id FROM book_quotes WHERE active=1 ORDER BY COALESCE(last_sent_at,'') ASC, RANDOM() LIMIT 1").bind(slotKey).run();
-      const slot=await env.DB.prepare("SELECT q.id,q.quote_text,q.book_title,q.author FROM daily_quote_slots s JOIN book_quotes q ON q.id=s.quote_id WHERE s.slot_key=? AND q.active=1").bind(slotKey).first<{id:string;quote_text:string;book_title:string;author:string}>();
-      if(slot){
-        quoteText=slot.quote_text;
-        attribution=`<i>«${escapeHtml(slot.book_title)}» — ${escapeHtml(slot.author)}</i>`;
-        if(selected.meta.changes)await env.DB.prepare("UPDATE book_quotes SET last_sent_at=CURRENT_TIMESTAMP WHERE id=?").bind(slot.id).run();
-      }
-    }catch(error){console.error("licensed quote selection failed; using original fallback",error);}
+  let selected=await env.DB.prepare("SELECT quote_key,quote_text,attribution,source_label FROM daily_quote_selections WHERE date_key=?").bind(date).first<{quote_key:string;quote_text:string;attribution:string;source_label:string}>();
+  if(!selected){
+    const candidates:{quote_key:string;quote_text:string;attribution:string;source_label:string}[]=[];
+    USER_QUOTES.forEach((quote,index)=>candidates.push({quote_key:`user:${index}`,quote_text:quote,attribution:"من كتابات Dictator_EG",source_label:"كتابات المستخدم"}));
+    DICTATOR_STYLE_QUOTES.forEach((quote,index)=>candidates.push({quote_key:`style:${index}`,quote_text:quote,attribution:"صياغة مستلهمة من أسلوب Dictator_EG",source_label:"صياغات مستلهمة"}));
+    DAILY_QUOTES.forEach((quote,index)=>candidates.push({quote_key:`fasl:${index}`,quote_text:quote,attribution:"حكمة أصلية من كتابة فَصْل",source_label:"حكم فَصْل"}));
+    DICTATOR_SIGNATURE_QUOTES.forEach((quote,index)=>candidates.push({quote_key:`signature:${index}`,quote_text:quote,attribution:"— الديكتاتور 🥀",source_label:"مختارات الديكتاتور"}));
+    const bookRows=await env.DB.prepare("SELECT id,quote_text,book_title,author FROM book_quotes WHERE active=1").all<{id:string;quote_text:string;book_title:string;author:string}>();
+    for(const row of bookRows.results)candidates.push({quote_key:`book:${row.id}`,quote_text:row.quote_text,attribution:`«${row.book_title}» — ${row.author}`,source_label:"اقتباسات الكتب والشعر والأدب"});
+    const usedRows=await env.DB.prepare("SELECT quote_key FROM daily_quote_history").all<{quote_key:string}>();
+    const used=new Set(usedRows.results.map(row=>row.quote_key));
+    let available=candidates.filter(item=>!used.has(item.quote_key));
+    if(!available.length){
+      await env.DB.prepare("DELETE FROM daily_quote_history").run();
+      available=candidates;
+    }
+    if(!available.length){console.error("daily quote library is empty");return;}
+    const choice=available[Math.floor(Math.random()*available.length)]!;
+    await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_selections(date_key,quote_key,quote_text,attribution,source_label) VALUES(?,?,?,?,?)").bind(date,choice.quote_key,choice.quote_text,choice.attribution,choice.source_label).run();
+    selected=await env.DB.prepare("SELECT quote_key,quote_text,attribution,source_label FROM daily_quote_selections WHERE date_key=?").bind(date).first<{quote_key:string;quote_text:string;attribution:string;source_label:string}>();
+    if(!selected)return;
   }
+  await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_history(quote_key) VALUES(?)").bind(selected.quote_key).run();
   const chats=await env.DB.prepare("SELECT chat_id FROM chats").all<{chat_id:string}>();
   for(const chat of chats.results){
-    const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(slotKey,chat.chat_id).run();
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(date,chat.chat_id).run();
     if(!claim.meta.changes)continue;
     try{
-      await send(env,chat.chat_id,"<b>✦ اقتباس اليوم من مكتبة فَصْل ✦</b>\n\n"+escapeHtml(quoteText)+"\n\n"+attribution);
+      await send(env,chat.chat_id,"<b>✦ اقتباس اليوم من مكتبة فَصْل ✦</b>\\n\\n"+escapeHtml(selected.quote_text)+"\\n\\n<i>"+escapeHtml(selected.attribution)+"</i>");
     }catch(error){
       console.error("daily quote delivery failed",chat.chat_id,error);
-      await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(slotKey,chat.chat_id).run();
+      await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE slot_key=? AND chat_id=?").bind(date,chat.chat_id).run();
     }
   }
   await env.DB.prepare("DELETE FROM daily_quote_deliveries WHERE delivered_at < datetime('now','-90 days')").run();
@@ -278,10 +276,14 @@ async function sendManualQuote(env:Env,chatId:string,userId:string){
     await send(env,chatId,"يبدو أنك استوفيت نصيبك من الحكمة اليوم. لا تُكثر الطرق على بابها؛ دع ما قرأته يأخذ وقته فيك. غدًا لنا معها لقاء جديد. 🖤");
     return;
   }
-  const quote=DAILY_QUOTES[Math.floor(Math.random()*DAILY_QUOTES.length)]!;
+  const useSignatureQuote=Math.random()<0.5;
+  const quote=useSignatureQuote
+    ? DICTATOR_SIGNATURE_QUOTES[Math.floor(Math.random()*DICTATOR_SIGNATURE_QUOTES.length)]!
+    : DAILY_QUOTES[Math.floor(Math.random()*DAILY_QUOTES.length)]!;
+  const attribution=useSignatureQuote?"\n\n<i>— الديكتاتور 🥀</i>":"\n\n<i>نص أصلي من كتابة فَصْل</i>";
   const row=await env.DB.prepare("SELECT used_count FROM manual_quote_usage WHERE user_id=? AND local_date=?").bind(userId,date).first<{used_count:number}>();
   try{
-    await send(env,chatId,"<b>✦ حكمة لك ✦</b>\n\n"+escapeHtml(quote)+`\n\n<i>استهلكت ${row?.used_count||1} من حكمتين متاحتين اليوم.</i>`,{inline_keyboard:[[{text:"✦ حكمة أخرى",callback_data:"daily:quote"},{text:"القائمة الرئيسية",callback_data:"menu:main"}]]});
+    await send(env,chatId,"<b>✦ حكمة لك ✦</b>\n\n"+escapeHtml(quote)+attribution+`\n\n<i>استهلكت ${row?.used_count||1} من حكمتين متاحتين اليوم.</i>`,{inline_keyboard:[[{text:"✦ حكمة أخرى",callback_data:"daily:quote"},{text:"القائمة الرئيسية",callback_data:"menu:main"}]]});
   }catch(error){
     await env.DB.prepare("UPDATE manual_quote_usage SET used_count=MAX(0,used_count-1) WHERE user_id=? AND local_date=?").bind(userId,date).run();
     throw error;

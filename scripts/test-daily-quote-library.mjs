@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+
+const migration = await readFile(new URL("../migrations/0009_daily_quote_library_rotation.sql", import.meta.url), "utf8");
+const db = new DatabaseSync(":memory:");
+db.exec(migration);
+const insertSelection = db.prepare("INSERT OR IGNORE INTO daily_quote_selections(date_key,quote_key,quote_text,attribution,source_label) VALUES(?,?,?,?,?)");
+assert.equal(insertSelection.run("2026-12-27","poem:1","بيت شعر","شاعر","الشعر").changes,1);
+assert.equal(insertSelection.run("2026-12-27","book:2","اقتباس آخر","دوستويفسكي","الأدب").changes,0,"a date must have only one shared quote");
+const selected = db.prepare("SELECT quote_key,attribution FROM daily_quote_selections WHERE date_key=?").get("2026-12-27");
+assert.equal(selected.quote_key,"poem:1");
+assert.equal(selected.attribution,"شاعر");
+const history = db.prepare("INSERT OR IGNORE INTO daily_quote_history(quote_key) VALUES(?)");
+assert.equal(history.run(selected.quote_key).changes,1);
+assert.equal(history.run(selected.quote_key).changes,0,"a quote must not be marked as new twice");
+const used = new Set(db.prepare("SELECT quote_key FROM daily_quote_history").all().map(x=>x.quote_key));
+const pool = ["user:0","signature:0","poem:1","book:2"];
+assert.deepEqual(pool.filter(key=>!used.has(key)),["user:0","signature:0","book:2"],"all source types share the same no-repeat history");
+db.close();
+console.log("Daily quote library tests passed: one selection per date and shared no-repeat history across all source types.");
