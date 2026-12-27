@@ -247,8 +247,8 @@ async function publishDailyQuote(env:Env){
     await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_selections(date_key,quote_key,quote_text,attribution,source_label) VALUES(?,?,?,?,?)").bind(date,choice.quote_key,choice.quote_text,choice.attribution,choice.source_label).run();
     selected=await env.DB.prepare("SELECT quote_key,quote_text,attribution,source_label FROM daily_quote_selections WHERE date_key=?").bind(date).first<{quote_key:string;quote_text:string;attribution:string;source_label:string}>();
     if(!selected)return;
-    await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_history(quote_key) VALUES(?)").bind(selected.quote_key).run();
   }
+  await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_history(quote_key) VALUES(?)").bind(selected.quote_key).run();
   const chats=await env.DB.prepare("SELECT chat_id FROM chats").all<{chat_id:string}>();
   for(const chat of chats.results){
     const claim=await env.DB.prepare("INSERT OR IGNORE INTO daily_quote_deliveries(slot_key,chat_id) VALUES(?,?)").bind(date,chat.chat_id).run();
