@@ -27,18 +27,11 @@ for(const required of [
 ]) assert.ok(userQuotes.includes(required),`Missing user-authored quote: ${required}`);
 
 const index=readFileSync("src/index.ts","utf8");
-assert.match(index,/import \\{ DAILY_QUOTES, USER_QUOTES, DICTATOR_STYLE_QUOTES, FASL_REPLIES \\} from "\\.\\/daily-content";/);
-assert.match(index,/import \\{ DICTATOR_SIGNATURE_QUOTES \\} from "\\.\\/dictator-quotes";/);
-assert.match(index,/USER_QUOTES\\.forEach/);
-assert.match(index,/DICTATOR_STYLE_QUOTES\\.forEach/);
-assert.match(index,/DAILY_QUOTES\\.forEach/);
-assert.match(index,/DICTATOR_SIGNATURE_QUOTES\\.forEach/);
-assert.match(index,/FROM book_quotes WHERE active=1/);
-assert.match(index,/FROM daily_quote_history/);
-assert.match(index,/DELETE FROM daily_quote_history/);
-assert.match(index,/daily_quote_selections WHERE date_key=\\?/);
-assert.match(index,/hour!==15\\|\\|minute>4/);
-assert.match(index,/— الديكتاتور 🥀/);
-assert.doesNotMatch(index,/\\[15,23\\]\\.includes\\(hour\\)/);
-assert.doesNotMatch(index,/slotNumber%5/);
+assert.ok(index.includes('import { DAILY_QUOTES, USER_QUOTES, DICTATOR_STYLE_QUOTES, FASL_REPLIES } from "./daily-content";'));
+assert.ok(index.includes('import { DICTATOR_SIGNATURE_QUOTES } from "./dictator-quotes";'));
+for (const token of ["USER_QUOTES.forEach","DICTATOR_STYLE_QUOTES.forEach","DAILY_QUOTES.forEach","DICTATOR_SIGNATURE_QUOTES.forEach","FROM book_quotes WHERE active=1","FROM daily_quote_history","DELETE FROM daily_quote_history","daily_quote_selections WHERE date_key=?","hour!==15||minute>4","— الديكتاتور 🥀"]) {
+  assert.ok(index.includes(token),`Missing full-library rotation wiring: ${token}`);
+}
+assert.doesNotMatch(index, /\\[15,23\\]\\.includes\\(hour\\)/);
+assert.doesNotMatch(index, /slotNumber%5/);
 console.log(`Validated ${quotes.length} unique signed quotes and full-library daily rotation wiring.`);
