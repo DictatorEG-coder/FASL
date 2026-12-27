@@ -5,7 +5,7 @@ const quoteSource=readFileSync("src/dictator-quotes.ts","utf8");
 const match=quoteSource.match(/export const DICTATOR_SIGNATURE_QUOTES = \[([\s\S]*?)\] as const;/);
 assert.ok(match,"DICTATOR_SIGNATURE_QUOTES must exist");
 const quotes=[...match[1].matchAll(/^\s*"((?:[^"\\]|\\.)*)",?\s*$/gm)].map(x=>x[1]);
-assert.ok(quotes.length>=140,`Expected at least 140 signed quotes, got ${quotes.length}`);
+assert.ok(quotes.length>=190,`Expected at least 190 signed quotes, got ${quotes.length}`);
 assert.equal(new Set(quotes).size,quotes.length,"Signed quote library must not contain duplicates");
 assert.ok(quotes.every(q=>q.trim().length>=20),"Quotes must be substantive, not empty or trivial");
 for(const required of [
